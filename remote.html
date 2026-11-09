@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16181b">
+<title>Slide Remote</title>
+<link rel="icon" href="/remote-icon.png">
+<link rel="apple-touch-icon" href="/remote-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+/* The speaker's remote, phone first: move the slides, read and edit the notes, see that every part is alive. */
+/* The colors match the example deck; change both together. */
+:root { --bg: #16181b; --panel: #202328; --line: rgba(236, 235, 230, 0.2); --text: #ecebe6; --dim: #9d9e98;
+  --ok: #8fd0a6; --warn: #e8b85a; --bad: #e8705a;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+body { padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 40px max(14px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; gap: 16px; max-width: 640px; margin: 0 auto; }
+.mono { font-family: var(--mono); letter-spacing: .1em; text-transform: uppercase; font-size: 12px; color: var(--dim); }
+.health { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.chip { border: 1px solid var(--line); border-radius: 4px; padding: 7px 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.chip b { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.chip span { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+.now { display: flex; flex-direction: column; gap: 4px; }
+.now h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+.nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button { font: 600 18px var(--sans); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; cursor: pointer; touch-action: manipulation; }
+button:active { transform: translateY(1px); }
+.nav button { font-size: 22px; padding: 22px 10px; }
+.nav .go { background: var(--text); color: var(--bg); border-color: var(--text); }
+#voice.on, #sound.on, #onlyMe.on { background: var(--ok); color: #0c2416; border-color: var(--ok); }
+textarea, button, .now, section { touch-action: pan-y; }   /* sideways moves are left for the swipe */
+/* The live checklist: a cue turns into a tick once it has been said, in any words. */
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 23px; line-height: 1.3; }
+.checks li { display: grid; grid-template-columns: 1.4em 1fr; gap: 8px; align-items: start; }
+.checks li::before { content: "○"; color: var(--dim); }
+.checks li.said { color: var(--dim); }
+.checks li.said::before { content: "✓"; color: var(--ok); font-weight: 600; }
+.checks.done li::before { color: var(--ok); }
+#checkHead.done { color: var(--ok); }
+.scriptbtn { font-size: 16px; padding: 11px; background: transparent; color: var(--dim); }
+#script { font-size: 19px; color: var(--text); background: transparent; }
+/* The notes grow with their text: no scrolling inside the box. */
+textarea { width: 100%; min-height: 120px; font: 400 21px/1.45 var(--sans); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; resize: none; overflow: hidden; }
+textarea:focus, button:focus-visible, input:focus-visible { outline: 2px solid var(--dim); outline-offset: 2px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.next { color: var(--dim); font-size: 16px; }
+.next b { color: var(--text); font-weight: 600; }
+.list { display: flex; flex-direction: column; gap: 6px; }
+.list button { text-align: left; font-weight: 400; font-size: 16px; padding: 11px 12px; display: flex; gap: 10px; }
+.list button .n { font-family: var(--mono); color: var(--dim); width: 2.2em; flex: none; }
+.list button.cur { border-color: var(--text); font-weight: 600; }
+section { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.kv { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px 10px; font-size: 15px; }
+.kv dt { color: var(--dim); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.meter { height: 8px; background: var(--panel); border-radius: 4px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+label.slider { display: grid; grid-template-columns: 1fr 3.2em; gap: 8px; align-items: center; font-size: 15px; }
+label.slider span { grid-column: 1 / -1; color: var(--dim); }
+input[type=range] { width: 100%; }
+.qr { display: flex; gap: 14px; align-items: center; }
+.qr img { width: 150px; height: 150px; background: #fff; padding: 6px; border-radius: 4px; }
+.qr code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; color: var(--dim); }
+/* Settings: one button at the top opens a full page; Done closes it. */
+.top { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; }
+.gear { padding: 0 12px; display: grid; place-items: center; }
+.gear svg { width: 24px; height: 24px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.options { position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: var(--bg); display: flex; flex-direction: column; gap: 16px;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 40px max(14px, env(safe-area-inset-left)); }
+.options[hidden] { display: none; }
+.options > * { width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
+.options-head { display: flex; justify-content: space-between; align-items: center; font-size: 22px; }
+.options-head button { padding: 10px 18px; }
+.err { color: var(--bad); font-size: 15px; margin: 0; }
+.err:empty { display: none; }
+/* The instant answer to a swipe or a tap. */
+.flash { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 20; pointer-events: none; opacity: 0;
+  font: 600 34px var(--sans); color: var(--bg); background: var(--text); padding: 16px 28px; border-radius: 8px; }
+.flash.show { animation: flash .55s ease-out; }
+@keyframes flash { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.9); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; } }
+.now.go-l { animation: goL .3s ease-out; } .now.go-r { animation: goR .3s ease-out; }
+@keyframes goL { 0% { transform: translateX(0); } 40% { transform: translateX(-28px); opacity: .4; } 100% { transform: none; opacity: 1; } }
+@keyframes goR { 0% { transform: translateX(0); } 40% { transform: translateX(28px); opacity: .4; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .flash.show, .now.go-l, .now.go-r { animation-duration: .01s; } }
+/* The bottom bar: always in reach of the thumb, above the phone's own gesture bar. */
+body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+.dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: rgba(22, 24, 27, .97); border-top: 1px solid var(--line);
+  padding: 10px max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+.dock .inner { max-width: 640px; margin: 0 auto; display: grid; gap: 8px; }
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.toggles button { font-size: 15px; padding: 11px 8px; }
+</style>
+</head>
+<body>
+  <div class="top">
+  <div class="health">
+    <div class="chip"><b><i class="dot" id="hServer"></i>Server</b><span id="tServer">…</span></div>
+    <div class="chip"><b><i class="dot" id="hDeck"></i>Slides</b><span id="tDeck">…</span></div>
+    <div class="chip"><b><i class="dot" id="hMic"></i>Mic</b><span id="tMic">…</span></div>
+    <div class="chip"><b><i class="dot" id="hJev"></i>Model</b><span id="tJev">…</span></div>
+  </div>
+  <button type="button" id="openOptions" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+
+  <div class="now">
+    <span class="mono" id="sheet">Waiting for the slides</span>
+    <h1 id="title">Open the slides on the laptop</h1>
+  </div>
+
+  <p class="err" id="err"></p>
+  <div class="flash" id="flash" aria-hidden="true"></div>
+  <div class="row"><span class="mono" id="checkHead">What to say</span><span class="mono" id="saved"></span></div>
+  <ul class="checks" id="checks"></ul>
+  <button type="button" id="editCues" class="scriptbtn">Edit points</button>
+  <textarea hidden id="notes" spellcheck="true" aria-label="Points for this slide"></textarea>
+  <button type="button" id="scriptToggle" class="scriptbtn">Show the full script</button>
+  <textarea id="script" hidden spellcheck="true" aria-label="Full script for this slide"></textarea>
+  <p class="next" id="upnext"></p>
+
+  <section>
+    <span class="mono">Live</span>
+    <dl class="kv">
+      <dt>Heard</dt><dd id="heard">…</dd>
+      <dt>Decision</dt><dd id="decision">…</dd>
+    </dl>
+    <div class="row"><span class="mono">Mic level</span><span class="mono" id="levelDb"></span></div>
+    <div class="meter" aria-label="Microphone level"><i id="level"></i></div>
+  </section>
+
+  <section>
+    <span class="mono">Slides</span>
+    <div class="list" id="list"></div>
+  </section>
+
+  <div class="options" id="options" hidden>
+    <div class="options-head"><b>Settings</b><button type="button" id="closeOptions">Done</button></div>
+  <section>
+    <span class="mono">Status</span>
+    <dl class="kv">
+      <dt>Microphone</dt><dd id="dMic">…</dd>
+      <dt>Speech to text</dt><dd id="dAsr">…</dd>
+      <dt>Decision model</dt><dd id="dJev">…</dd>
+      <dt>Spend</dt><dd id="dSpend">…</dd>
+      <dt>This remote</dt><dd id="dRtt">…</dd>
+    </dl>
+  </section>
+
+  <section>
+    <span class="mono">Settings</span>
+    <label class="slider"><span>Microphone (pair a Bluetooth headset with the laptop, then pick it here)</span>
+      <select id="mic" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px"></select></label>
+    <label class="slider"><span>Decision model</span>
+      <select id="decider" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px">
+        <option value="auto">Auto: the typed model if it has a key, else the chat model</option>
+        <option value="decisions">Typed model only</option>
+        <option value="chat">Chat model only</option>
+      </select></label>
+    <label class="slider"><span>The earphone cue plays on</span>
+      <select id="cueWhere" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px">
+        <option value="laptop">The laptop (headphones on the laptop)</option>
+        <option value="phone">This phone (headphones on the phone)</option>
+      </select></label>
+    <label class="slider"><span>Move when the model is this sure of the slide</span><input type="range" id="sure" min="0.5" max="0.99" step="0.01"><output id="sureV"></output></label>
+    <label class="slider"><span>Or this sure, when it also hears that I want to move</span><input type="range" id="fair" min="0.2" max="0.9" step="0.05"><output id="fairV"></output></label>
+  </section>
+
+  <section>
+    <span class="mono">Your voice</span>
+    <p class="next" id="voiceInfo">…</p>
+    <div class="meter" id="enrolBar" hidden><i id="enrolFill"></i></div>
+    <div class="toggles">
+      <button type="button" id="enroll">Learn my voice</button>
+      <button type="button" id="enrollRoom">Learn the room</button>
+    </div>
+    <button type="button" id="onlyMe">Only my voice: off</button>
+    <label class="slider"><span>How close to my voice a sentence must be</span><input type="range" id="voiceBar" min="0.3" max="0.95" step="0.01"><output id="voiceBarV"></output></label>
+  </section>
+
+  <section>
+    <span class="mono">Checklist</span>
+    <button type="button" id="resetCover">Start the ticks over</button>
+  </section>
+
+  <section id="phone" hidden>
+    <span class="mono">Open on the phone (same Wi-Fi)</span>
+    <div class="qr"><img id="qr" alt="QR code for the phone link"><code id="phoneUrl"></code></div>
+  </section>
+  </div>
+  <nav class="dock" aria-label="Slide controls">
+    <div class="inner">
+      <div class="toggles">
+        <button type="button" id="voice">Voice off</button>
+        <button type="button" id="sound">Earphone cue off</button>
+      </div>
+      <div class="nav">
+        <button type="button" id="prev">◀ Back</button>
+        <button type="button" id="next" class="go">Next ▶</button>
+      </div>
+    </div>
+  </nav>
+
+<script>
+const KEY = new URLSearchParams(location.search).get("key") || "";
+const api = (path, body) => fetch(path + (KEY ? (path.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(KEY) : ""),
+  body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+const $ = id => document.getElementById(id);
+const cmd = (c, extra) => api("/api/cmd", { cmd: c, ...extra }).catch(() => $("err").textContent = "The command did not reach the laptop.");
+// Every move answers at once: the title slides that way, a big arrow flashes, and the remote asks the
+// laptop for the new slide straight away. A second move within 0.6 s is ignored, so a double swipe moves once.
+let lastAct = 0;
+function act(c) {
+  if (Date.now() - lastAct < 600) return;
+  lastAct = Date.now();
+  const fwd = c === "next";
+  const f = $("flash");
+  f.textContent = fwd ? "Next ▶" : "◀ Back";
+  f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
+  const now = document.querySelector(".now");
+  now.classList.remove("go-l", "go-r"); void now.offsetWidth; now.classList.add(fwd ? "go-l" : "go-r");
+  $("sheet").textContent = "Moving…";
+  cmd(c).then(() => { setTimeout(tick, 120); setTimeout(tick, 400); });
+}
+$("openOptions").onclick = () => { $("options").hidden = false; };
+$("closeOptions").onclick = () => { $("options").hidden = true; };
+$("prev").onclick = () => act("prev");
+$("resetCover").onclick = () => cmd("resetcover");
+// While learning, either button stops it.
+let learning = null;
+$("enroll").onclick = () => cmd(learning ? "stoplearning" : "enroll");
+$("enrollRoom").onclick = () => cmd(learning ? "stoplearning" : "enrollroom");
+$("onlyMe").onclick = () => cmd("onlyme");
+let voiceBarTouched = 0;
+$("voiceBar").addEventListener("input", () => { $("voiceBarV").textContent = Math.round($("voiceBar").value * 100) + "%"; voiceBarTouched = Date.now(); });
+$("voiceBar").addEventListener("change", () => cmd("voicebar", { value: +$("voiceBar").value }));
+function renderVoice(v) {
+  if (!v) return;
+  $("enrolBar").hidden = !v.enrolling;
+  $("enrolFill").style.width = Math.min(100, v.got_s / v.need_s * 100) + "%";
+  $("voiceInfo").textContent = v.error ? v.error
+    : !v.ready ? "The voice model is starting."
+    : v.enrolling === "me" ? `Talk normally, about anything: ${Math.round(v.got_s)} of ${v.need_s} seconds.`
+    : v.enrolling === "room" ? `Stay quiet and let others talk: ${Math.round(v.got_s)} of ${v.need_s} seconds.`
+    : !v.has_print ? "Not learned yet. Tap Learn my voice and talk for 30 seconds."
+    : v.last_sim == null ? `Learned. A sentence counts as mine from ${Math.round(v.threshold * 100)}%.`
+    : v.last_room != null ? `Last sentence: ${v.last_me ? "you" : "not you"} (you ${Math.round(v.last_sim * 100)}%, room ${Math.round(v.last_room * 100)}%).`
+    : `Last sentence: ${Math.round(v.last_sim * 100)}% match, ${v.last_me ? "you" : "not you"}. Mine from ${Math.round(v.threshold * 100)}%.${v.has_room ? "" : " Learn the room to tell other voices apart."}`;
+  learning = v.enrolling;
+  $("enroll").textContent = v.enrolling ? "Stop learning" : v.has_print ? "Learn my voice again" : "Learn my voice";
+  $("enrollRoom").textContent = v.enrolling ? "Stop learning" : v.has_room ? "Learn the room again" : "Learn the room";
+  $("onlyMe").textContent = `Only my voice: ${v.only_me ? "on" : "off"}`;
+  $("onlyMe").classList.toggle("on", !!v.only_me);
+  $("onlyMe").disabled = !v.has_print;
+  if (Date.now() - voiceBarTouched > 3000) { $("voiceBar").value = v.threshold; $("voiceBarV").textContent = Math.round(v.threshold * 100) + "%"; }
+}
+$("next").onclick = () => act("next");
+$("voice").onclick = () => cmd("voice");
+
+let shownSlide = null, dirty = false, saveTimer = null, settingsTouched = 0;
+// Earphone cue: a short tone when the slide changes (up for forward, down for back) and its name said quietly.
+// The phone only plays sound after a tap, so the button both switches it on and unlocks the audio.
+let audio = null, heardSlide = null;
+// The cue plays where the headphones are: the laptop plays it itself, or this phone does.
+let cueOn = false, cueWhere = "laptop";
+$("sound").onclick = () => {
+  const on = !cueOn;
+  if (cueWhere === "phone") {
+    if (on && !audio) { audio = new AudioContext(); tone(1); }
+    if (!on && audio) { audio.close(); audio = null; }
+  }
+  cmd("cue", { on });
+  cueOn = on; paintCue();
+};
+function paintCue() {
+  $("sound").classList.toggle("on", cueOn);
+  $("sound").textContent = cueOn ? `Earphone cue on · ${cueWhere}` : "Earphone cue off";
+}
+function tone(dir) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.frequency.setValueAtTime(dir > 0 ? 660 : 880, t);
+  o.frequency.linearRampToValueAtTime(dir > 0 ? 880 : 660, t + 0.12);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.15, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.3);
+}
+function cue(from, to, title) {
+  if (!audio || !cueOn || cueWhere !== "phone" || from == null) return;
+  tone(to > from ? 1 : -1);
+  if ("speechSynthesis" in window) {
+    const u = new SpeechSynthesisUtterance(title);
+    u.volume = 0.6; u.rate = 1.1; u.lang = "en-US";
+    speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 300);
+  }
+}
+function dot(el, state) { el.className = "dot " + state; }
+const ago = s => s == null ? "never" : s < 1 ? "just now" : s < 60 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`;
+
+function fit(n) { if (n.hidden) return; n.style.height = "auto"; n.style.height = n.scrollHeight + 4 + "px"; }
+function fitNotes() { fit($("notes")); fit($("script")); }
+addEventListener("resize", fitNotes);
+
+// Points: a checklist while presenting; the edit box only when asked for.
+$("editCues").onclick = () => {
+  const editing = $("notes").hidden;
+  $("notes").hidden = !editing; $("checks").hidden = editing;
+  $("editCues").textContent = editing ? "Done editing" : "Edit points";
+  if (editing) { fitNotes(); $("notes").focus(); } else if (dirty) saveNotes();
+};
+function renderChecks(s, p) {
+  const cues = s.notes[p.cur] || [];
+  const ticks = s.cover && s.cover.slide === p.cur ? s.cover.covered : [];
+  const html = cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${c.replace(/</g, "&lt;")}</li>`).join("");
+  if ($("checks").innerHTML !== html) $("checks").innerHTML = html;
+  const done = cues.length > 0 && cues.every((_, i) => ticks[i]);
+  const said = ticks.filter(Boolean).length;
+  $("checks").classList.toggle("done", done);
+  $("checkHead").classList.toggle("done", done);
+  const revisit = s.cover && s.cover.slide === p.cur && s.cover.done_on_arrival;
+  $("checkHead").textContent = !cues.length ? "What to say" : done ? (revisit ? "All said before · stays here" : "All said · moving on")
+    : `What to say · ${said} of ${cues.length} said`;
+}
+
+// The full script: what could ideally be said on this slide. Hidden until asked for; the choice is remembered.
+let scriptDirty = false, scriptTimer = null, scriptSlide = null;
+function showScript(on) {
+  $("script").hidden = !on;
+  $("scriptToggle").textContent = on ? "Hide the full script" : "Show the full script";
+  try { localStorage.setItem("slides-script", on ? "1" : "0"); } catch {}
+  fitNotes();
+}
+$("scriptToggle").onclick = () => showScript($("script").hidden);
+try { showScript(localStorage.getItem("slides-script") === "1"); } catch { showScript(false); }
+$("script").addEventListener("input", () => {
+  if (!scriptDirty) scriptSlide = shownSlide;   // save to the slide being edited, even if the slide moves meanwhile
+  scriptDirty = true; fit($("script"));
+  clearTimeout(scriptTimer);
+  scriptTimer = setTimeout(saveScript, 700);
+});
+$("script").addEventListener("blur", () => { if (scriptDirty) saveScript(); });
+async function saveScript() {
+  if (scriptSlide == null) return;
+  const lines = $("script").value.split("\n").map(x => x.trim()).filter(Boolean);
+  try { const r = await api("/api/notes", { kind: "script", i: scriptSlide, lines }); if (r.ok) scriptDirty = false; } catch {}
+}
+$("notes").addEventListener("input", () => {
+  fitNotes();
+  dirty = true; $("saved").textContent = "editing";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNotes, 700);
+});
+$("notes").addEventListener("blur", () => { if (dirty) saveNotes(); });
+async function saveNotes() {
+  if (shownSlide == null) return;
+  const lines = $("notes").value.split("\n").map(x => x.trim()).filter(Boolean);
+  try {
+    const r = await api("/api/notes", { i: shownSlide, lines });
+    $("saved").textContent = r.ok ? "saved" : "not saved";
+    if (r.ok) dirty = false;
+  } catch { $("saved").textContent = "not saved"; }
+}
+for (const id of ["sure", "fair"]) {
+  $(id).addEventListener("input", () => { $(id + "V").textContent = Math.round($(id).value * 100) + "%"; settingsTouched = Date.now(); });
+  $(id).addEventListener("change", () => cmd("settings", { sure: +$("sure").value, fair: +$("fair").value }));
+}
+
+let ticking = false;
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try { await tickOnce(); } finally { ticking = false; }
+}
+async function tickOnce() {
+  const t = performance.now();
+  let s;
+  try {
+    const r = await api("/api/state");
+    if (r.status === 403) { $("err").textContent = "This link needs the key. Scan the QR code on the laptop again."; return; }
+    s = await r.json();
+  } catch {
+    dot($("hServer"), "bad"); $("tServer").textContent = "no answer";
+    $("err").textContent = "The laptop does not answer. Same Wi-Fi?";
+    return;
+  }
+  const rtt = Math.round(performance.now() - t);
+  $("err").textContent = "";
+  dot($("hServer"), rtt < 300 ? "ok" : "warn"); $("tServer").textContent = `${rtt} ms`;
+  $("dRtt").textContent = `answers in ${rtt} ms`;
+
+  const p = s.presenter, alive = s.deck_age != null && s.deck_age < 6;
+  dot($("hDeck"), alive ? "ok" : "bad"); $("tDeck").textContent = alive ? p.label.replace("Slide ", "") : "not open";
+  $("sheet").textContent = alive ? p.label : "The slides are not open";
+  $("title").textContent = p.titles[p.cur] || "Open the slides on the laptop";
+  const v = $("voice"); v.classList.toggle("on", !!p.voice);
+  v.textContent = p.voice ? "Voice on" : "Voice off";
+
+  // Notes: load the slide's notes when the slide changes, never over what is being typed.
+  if (p.cur !== shownSlide && !(dirty && document.activeElement === $("notes"))) {
+    if (dirty) await saveNotes();
+    shownSlide = p.cur; dirty = false; $("saved").textContent = "";
+    $("notes").value = (s.notes[p.cur] || []).join("\n");
+    fitNotes();
+  }
+  if (!scriptDirty && document.activeElement !== $("script")) {
+    const full = (s.script[p.cur] || []).join("\n");
+    if ($("script").value !== full) { $("script").value = full; fit($("script")); }
+  }
+  if (p.cur === shownSlide && !dirty && document.activeElement !== $("notes")) {
+    // Points changed elsewhere (the laptop, another phone): show them without waiting for the slide to change.
+    const fresh = (s.notes[p.cur] || []).join("\n");
+    if ($("notes").value !== fresh) { $("notes").value = fresh; fitNotes(); }
+  }
+  renderChecks(s, p);
+  renderVoice(s.voice);
+  if (s.settings.cue !== undefined) {
+    cueOn = s.settings.cue; cueWhere = s.settings.cue_on;
+    if (document.activeElement !== $("cueWhere")) $("cueWhere").value = cueWhere;
+    paintCue();
+  }
+  if (alive && p.cur !== heardSlide) { cue(heardSlide, p.cur, p.titles[p.cur] || ""); heardSlide = p.cur; }
+  const nextI = p.cur < p.total - 1 ? p.cur + 1 : null;
+  $("upnext").innerHTML = nextI != null ? `Next: <b>${p.titles[nextI]}</b>` : "Last slide";
+
+  $("list").innerHTML = p.titles.map((t, i) =>
+    `<button type="button" data-i="${i}" class="${i === p.cur ? "cur" : ""}"><span class="n">${i < p.total ? i + 1 : "?"}</span>${t}</button>`).join("");
+  for (const b of $("list").children) b.onclick = () => cmd("go", { i: +b.dataset.i });
+
+  const m = s.mic;
+  dot($("hMic"), !m.ready ? "bad" : p.voice ? "ok" : "warn");
+  $("tMic").textContent = !m.ready ? "starting" : p.voice ? `on · ${m.engine}` : "ready, off";
+  $("dMic").textContent = m.error ? m.error : m.ready ? `${m.device} · level ${m.level_db} dB` : "starting up";
+  $("dAsr").textContent = m.asr_ms != null ? `${m.engine}, last phrase in ${m.asr_ms} ms, ${ago(m.heard_age)}` : "nothing heard yet";
+  $("levelDb").textContent = m.level_db == null ? "" : `${Math.round(m.level_db)} dB`;
+  $("level").style.width = m.level_db == null ? "0" : Math.max(0, Math.min(100, (m.level_db + 70) * 1.6)) + "%";
+  $("heard").textContent = m.heard ? `"${m.heard}" · ${ago(m.heard_age)}` : "…";
+
+  const j = s.model;
+  dot($("hJev"), j.ok === null ? "" : j.ok ? "ok" : "bad");
+  $("tJev").textContent = j.ok === null ? "not used yet" : j.ok ? `${j.ms} ms · ${j.via}` : "error";
+  const target = j.choice === "stay" ? "stay" : j.choice ? "slide " + j.choice.slice(1) : "";
+  $("decision").textContent = j.ok ? `${target} · ${Math.round(j.p * 100)}% sure · ${ago(j.age)}` : j.error ? `error: ${j.error}` : "…";
+  $("dJev").textContent = j.ok === null ? "no decision yet"
+    : j.ok ? `${j.name || j.via}, last answer in ${j.ms} ms` : j.error;
+  if (document.activeElement !== $("decider") && s.decider) $("decider").value = s.decider;
+  $("dSpend").textContent = `$${j.spent_usd.toFixed(4)} of $${j.cap_usd.toFixed(2)} cap (counted for the typed model only)`;
+
+  if (Date.now() - settingsTouched > 3000) {
+    for (const id of ["sure", "fair"]) { $(id).value = s.settings[id]; $(id + "V").textContent = Math.round(s.settings[id] * 100) + "%"; }
+  }
+  if (s.phone_url && $("phone").hidden) {
+    $("phone").hidden = false; $("phoneUrl").textContent = s.phone_url; $("qr").src = "/api/qr.png";
+  }
+}
+async function loadMics() {
+  try {
+    const m = await (await api("/api/mics")).json();
+    $("mic").innerHTML = `<option value="">Laptop default</option>` +
+      m.mics.map(x => `<option value="${x.i}" ${x.i === m.picked ? "selected" : ""}>${x.name}</option>`).join("");
+  } catch {}
+}
+$("cueWhere").onchange = () => { cueWhere = $("cueWhere").value; cmd("cuewhere", { value: cueWhere }); paintCue(); };
+$("decider").onchange = () => cmd("decider", { value: $("decider").value });
+$("mic").onchange = () => cmd("mic", { i: $("mic").value === "" ? null : +$("mic").value });
+$("mic").onfocus = loadMics;
+loadMics();
+// Swipe like turning a page: left for the next slide, right to go back. Not while typing cues, and only a clearly
+// sideways move, so scrolling up and down never changes the slide.
+let touch = null;
+addEventListener("touchstart", e => {
+  // Swipes work everywhere, text boxes included; only not while typing in one, or on a slider or a list.
+  if (!$("options").hidden) { touch = null; return; }
+  const box = e.target.closest("textarea");
+  if (e.touches.length !== 1 || e.target.closest("input, select") || (box && document.activeElement === box)) { touch = null; return; }
+  touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+addEventListener("touchend", e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  const quick = Date.now() - touch.t < 700;
+  touch = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+  act(dx < 0 ? "next" : "prev");
+}, { passive: true });
+
+tick(); setInterval(tick, 1000);
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") return;
+  if (["ArrowRight", "PageDown"].includes(e.key)) act("next");
+  if (["ArrowLeft", "PageUp"].includes(e.key)) act("prev");
+  if (e.key === "v" || e.key === "V") cmd("voice");
+});
+</script>
+</body>
+</html>

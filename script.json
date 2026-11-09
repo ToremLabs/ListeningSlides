@@ -1,0 +1,26 @@
+[
+ [
+  "Hi everyone. Today I'd like to show you something a bit meta. These slides are actually listening to me right now, and they follow what I say. So I'm not going to touch the laptop for the next few minutes."
+ ],
+ [
+  "You might have noticed that nothing was pressed just now. I don't have a clicker, and my hands are empty. The slide simply moved because I started talking about it."
+ ],
+ [
+  "So how does it work? It's essentially three steps. First it listens: my voice becomes text, right here on this laptop. Then it tries to understand: a language model knows what every slide is about. And then it decides: stay, go to the next one, go back, or jump somewhere else."
+ ],
+ [
+  "There's one more thing it does. For every slide, I wrote down a few points I want to make. You can see them right here. As I talk, it ticks them off, in my own words, not just the exact ones. And when everything is said, it simply moves on by itself."
+ ],
+ [
+  "Now it's your turn. Try to break it. Ask it to go somewhere, ask a question, or just say something random. This box shows what it heard and what it decided. Go ahead!"
+ ],
+ [
+  "Okay, let's take some questions. Ask me anything about this deck, and the right slide should come up on its own."
+ ],
+ [
+  "Thank you all for listening, and for trying to break it."
+ ],
+ [
+  "Ha, you found the secret slide. It was never in the plan."
+ ]
+]

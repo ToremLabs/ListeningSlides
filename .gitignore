@@ -1,0 +1,9 @@
+# Your keys, your voice and your logs stay on your computer.
+.env
+remote-key.txt
+voiceprint.npy
+roomprint.npy
+voice.json
+models/
+logs/
+__pycache__/

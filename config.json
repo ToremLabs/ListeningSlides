@@ -1,0 +1,26 @@
+{
+  "port": 8090,
+  "decider": {
+    "use": "auto",
+    "chat": {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "model": "gpt-4.1-mini",
+      "key_env": "OPENAI_API_KEY"
+    },
+    "decisions": {
+      "url": "https://openrouter.ai/api/alpha/decisions",
+      "model": "typesafe/jev-1.14",
+      "key_env": "OPENROUTER_API_KEY",
+      "budget_usd": 0.5
+    }
+  },
+  "speech": {
+    "model": "small.en",
+    "cpu_model": "base.en",
+    "language": "en"
+  },
+  "vocabulary": "",
+  "last_point_closes": true,
+  "sure": 0.85,
+  "fair": 0.5
+}
