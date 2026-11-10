@@ -469,15 +469,24 @@ def listen():
     """Cut the microphone into phrases at pauses and send each phrase's words to the decks."""
     import sounddevice as sd
     from faster_whisper import WhisperModel
+    from faster_whisper.utils import download_model
+
+    def model_path(name):
+        # Use the copy on this computer first. Without it, the library asks the internet for a newer version at
+        # every start, and that took 170 s on a test laptop (2 s with the local copy). The first start downloads it.
+        try:
+            return download_model(name, local_files_only=True)
+        except Exception:
+            return download_model(name)
 
     speech = CONFIG.get("speech", {})
     gpu_dlls()
     try:
-        model = WhisperModel(speech.get("model", "small.en"), device="cuda", compute_type="float16")
+        model = WhisperModel(model_path(speech.get("model", "small.en")), device="cuda", compute_type="float16")
         model.transcribe(np.zeros(RATE, dtype=np.float32))
         device = "gpu"
     except Exception:
-        model = WhisperModel(speech.get("cpu_model", "base.en"), device="cpu", compute_type="int8")
+        model = WhisperModel(model_path(speech.get("cpu_model", "base.en")), device="cpu", compute_type="int8")
         device = "cpu"
     broadcast({"type": "mic", "state": f"listening ({device})"})
     MIC.update(engine=device)

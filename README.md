@@ -64,7 +64,7 @@ python server.py
 
 Open http://127.0.0.1:8090 in your browser. Press F for full screen. Press V to start the microphone. Press N to open the remote on the laptop.
 
-When you start the server for the first time, it downloads the speech-to-text model. This can take a few minutes. If you have an NVIDIA graphics card, also install `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`. Then the model runs on the graphics card. If you do not have one, the server uses a smaller model on the processor. This is slower, but it works.
+When you start the server for the first time, it downloads the speech-to-text model. This can take a few minutes. Later starts use the copy on your computer and are much faster. If you have an NVIDIA graphics card, also install `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`. Then the model runs on the graphics card. If you do not have one, the server uses a smaller model on the processor. This is slower, but it works.
 
 ## The phone remote
 
