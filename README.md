@@ -1,42 +1,43 @@
 # Listening Slides
 
-Slides that follow your voice. You talk, and the slides move on when you have said what you wanted to say. No clicker.
+These slides follow your voice. You talk, and when you have said all the points of a slide, the deck goes to the next slide. You do not need a clicker.
 
-Made by Adel Alouani. It's a working prototype, shared as is.
+Made by Adel Alouani. This is a working prototype, and I share it as it is.
 
-![Four slides of the example deck. On the third one, two of the three points are ticked.](docs/slides.png)
+![Four slides of the example deck. On the third slide, two of the three points have a tick.](docs/slides.png)
 
 ## Why this exists
 
-I built the first version in one day at a hack session, mostly to see if it could actually work. A few people asked if they could try it, so here it is. Feel free to use it, break it and make it better.
+I built the first version in one day at a hack session. I wanted to know if the idea works. Some people asked to try it, so I share it here. You can use it, break it and make it better.
 
 ## What it does
 
-- It listens on your laptop and turns what you say into text.
-- For each slide, you write a few points you want to make. The slides tick them off as you say them, in your own words, not only the exact ones. When everything is said, the deck moves on by itself.
-- If you talk about an earlier slide, it can go back there, and then return to where you were.
-- On the questions slide, a question from the room can bring up the slide that answers it.
-- A remote on your phone shows your points ticking, your script, and next and back buttons.
-- The arrow keys always work. The voice is a bonus, not a dependency.
-- Optional: it can learn your voice and ignore other people.
+- The deck listens to the microphone of your laptop. It changes your speech into text on the laptop.
+- For each slide, you write the points that you want to say. When you say a point, the deck marks it as said. You can use your own words.
+- When you have said all the points of a slide, the deck goes to the next slide.
+- If you talk about an earlier slide, the deck shows that slide. When you talk about your current slide again, the deck returns to it.
+- On the questions slide, if a person asks about one of your slides, the deck shows that slide.
+- A remote on your phone shows your points, your script, and buttons for the next and the previous slide. Each point gets a tick when you say it.
+- The arrow keys always work. You do not need the voice control to give your talk.
+- Optional: the deck can learn your voice and ignore other voices.
 
-<img src="docs/remote.png" width="300" alt="The phone remote on slide 4: two of the three points are said, the third is still open.">
+<img src="docs/remote.png" width="300" alt="The phone remote on slide 4. Two of the three points have a tick. The third point does not have a tick yet.">
 
 ## How it works
 
-It's essentially three steps for every sentence you say.
+For each sentence that you say, the deck does three steps.
 
-1. **Listen.** The microphone is cut into sentences at each short pause. A speech-to-text model (faster-whisper) turns each one into text, on your laptop. The sound never leaves your computer.
-2. **Understand.** The text goes to a language model, with what each slide is about, and your points and script for the slide on screen. The model answers a few small questions: which slide fits what was just said? Do you want to move? Which of your points have you said?
-3. **Decide.** The deck moves only when the answers are clear enough:
-   - all the points of the slide are said and you pause for about a second: next slide;
-   - you clearly talk about an earlier slide: it goes back there;
-   - you already talk about the next slide: it catches up;
-   - on a questions slide, a sentence that belongs to another slide: it jumps there.
+1. **Listen.** At each short pause, the deck divides the sound from the microphone into sentences. A speech-to-text model (faster-whisper) changes each sentence into text on your laptop. The sound stays on your computer.
+2. **Understand.** The deck sends the text to a language model. It also sends the topic of each slide, and the points and the script of the current slide. The model answers three short questions: Which slide is the sentence about? Do you want to change the slide? Which of your points did you say?
+3. **Decide.** The deck changes the slide only when the answers are clear:
+   - If you said all the points of the slide and you stop for approximately one second, the deck goes to the next slide.
+   - If you clearly talk about an earlier slide, the deck returns to that slide.
+   - If you already talk about the next slide, the deck goes to the next slide.
+   - On a questions slide, if a sentence is about a different slide, the deck shows that slide.
 
-The probabilities come from the model's own token likelihoods, not from the model saying "90% sure", because that number is more of a habit than a measure.
+The deck reads how sure the model is from the probabilities of the tokens in the model's answer. It does not ask the model for a percentage, because that number is not a real measurement.
 
-One rule makes the timing work: the last point of each slide is its closing line, and only the sentence you just said can tick it. Without that rule, in a dry run of a real 13-slide talk, 7 slides moved on too early, because an earlier sentence sometimes meant the same thing as the closing line. With it, none did.
+One rule makes the timing correct. The last point of each slide is its closing line, and only your most recent sentence can mark this point as said. I tested a real 13-slide talk without this rule, with text and no voice. Seven slides changed too early, because an earlier sentence had the same meaning as the closing line. With the rule, no slide changed too early.
 
 ## Install
 
@@ -53,53 +54,55 @@ cd ListeningSlides
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env` and put your key in it. By default it uses an OpenAI chat model (gpt-4.1-mini). Any endpoint that speaks the OpenAI chat format works, including a local server: change `url` and `model` in `config.json`.
+Copy `.env.example` to `.env`, and write your key in `.env`. By default, the deck uses an OpenAI chat model (gpt-4.1-mini). You can use any endpoint that uses the OpenAI chat format, for example a local server. To use a different endpoint, change `url` and `model` in `config.json`.
 
-Then start it:
+Start the server:
 
 ```
 python server.py
 ```
 
-Open http://127.0.0.1:8090 in your browser, press F for full screen and V to start listening. Press N to open the remote on the laptop.
+Open http://127.0.0.1:8090 in your browser. Press F for full screen. Press V to start the microphone. Press N to open the remote on the laptop.
 
-The first start downloads the speech-to-text model, which can take a few minutes. With an NVIDIA graphics card, also install `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` and it runs on the card. Without one, it uses a smaller model on the processor, which is a bit slower but works.
+When you start the server for the first time, it downloads the speech-to-text model. This can take a few minutes. If you have an NVIDIA graphics card, also install `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`. Then the model runs on the graphics card. If you do not have one, the server uses a smaller model on the processor. This is slower, but it works.
 
 ## The phone remote
 
-Open the remote on the laptop (N), then its settings (the gear): there is a QR code for your phone. The phone needs to be on the same Wi-Fi as the laptop. The link carries a key, so nobody else on the network can move your slides.
+Open the remote on the laptop (N). Open its settings (the gear icon), and scan the QR code with your phone. The phone must be on the same Wi-Fi as the laptop. The link contains a key, so other people on the network cannot change your slides.
 
-Many cafes and event networks keep devices apart, so the phone simply can't reach the laptop. Tailscale solves that: if the laptop has it, the QR code uses the Tailscale address. With `tailscale serve --bg --https=8443 http://127.0.0.1:8090`, it uses a private https address instead, and the remote installs on the phone like an app.
+Many cafe and event networks isolate each device. On these networks, the phone cannot connect to the laptop. Tailscale solves this problem. If Tailscale is on the laptop, the QR code uses the Tailscale address. If you also run `tailscale serve --bg --https=8443 http://127.0.0.1:8090`, the QR code uses a private https address. Then you can install the remote on the phone as an app.
 
 ## Make your own deck
 
-- `slides.html`: each `<section class="slide">` is one slide. Its `data-topic` says in one sentence what the slide is about. The model reads it, so write it the way you would explain the slide to someone.
-- `points.json`: for each slide, a short list of the points you want to make. The last one is the closing line of the slide.
-- `script.json`: optional, what you would ideally say on each slide. It helps the model, and you can read it on the remote. You don't have to follow it word for word.
-- `data-auto="no"` marks a conversation slide, like questions or a demo with the room. It never moves on by itself, and it can jump anywhere when a sentence belongs to another slide.
-- A last slide with `data-secret` is only reachable by asking for it.
-- Put your pictures in `media/` and use them as `<img src="/media/photo.jpg">`.
+- `slides.html`: each `<section class="slide">` is one slide. Its `data-topic` tells in one sentence what the slide is about. The model reads this sentence, so write it as you would explain the slide to a person.
+- `points.json`: for each slide, a short list of the points that you want to say. The last point is the closing line of the slide.
+- `script.json`: optional. It contains the text that you want to say on each slide. It helps the model, and you can read it on the remote. You do not have to say it word for word.
+- `data-auto="no"` marks a conversation slide, for example questions or a demo with the room. The deck does not go to the next slide automatically from a conversation slide. If a sentence is about a different slide, the deck shows that slide.
+- If the last slide has `data-secret`, the deck shows it only when you ask for it.
+- Put your pictures in `media/`. Use them with `<img src="/media/photo.jpg">`.
 
-You can also edit the points and the script from the remote while you rehearse.
+You can also edit the points and the script on the remote when you rehearse.
 
-**Try it without talking.** Start the server with `python server.py --no-mic`, then run `python dry_run.py` in a second window. It sends your script to the deck sentence by sentence and shows which points ticked, and after which sentence each slide would move on. If a slide moves on too early, make its last point closer to your real closing line.
+**Test your deck without your voice.** Start the server with `python server.py --no-mic`. Then run `python dry_run.py` in a second window. `dry_run.py` sends the text of `script.json` to the deck, one sentence at a time. It shows which points got a tick, and the sentence where each slide changes. If a slide changes too early, write its last point closer to your real closing line.
 
 ## Settings
 
-Everything is in `config.json`.
+All the settings are in `config.json`.
 
 | Setting | What it does |
 |---|---|
-| `port` | The port of the slides. Default 8090. |
-| `decider.use` | `auto`, `chat` or `decisions` (see below). |
-| `decider.chat` | Any OpenAI-format chat endpoint: `url`, `model`, and `key_env`, the name of the key in `.env`. |
-| `decider.decisions` | A typed decision endpoint, with a spending cap per run (`budget_usd`). |
+| `port` | The port of the server. The default is 8090. |
+| `decider.use` | `auto`, `chat` or `decisions`. See "Which model" below. |
+| `decider.chat` | An OpenAI-format chat endpoint: `url`, `model`, and `key_env` (the name of the key in `.env`). |
+| `decider.decisions` | A typed decision endpoint, with a maximum cost for each run (`budget_usd`). |
 | `speech` | The speech-to-text model for the graphics card and for the processor, and the language. |
-| `vocabulary` | Names and words to spell right, like your name or a product name. |
-| `last_point_closes` | The closing-line rule above. On by default. |
-| `sure`, `fair` | How sure the model must be before a jump. You can also change them on the remote. |
+| `vocabulary` | Names and words that the speech-to-text model must spell correctly, for example your name or a product name. |
+| `last_point_closes` | The closing-line rule from "How it works". It is on by default. |
+| `sure`, `fair` | How sure the model must be before the deck changes the slide. You can also change these values on the remote. |
 
-**Which model.** I tested two on the example deck. Both ticked every point and moved on at the right sentence on all four talk slides. On 14 tricky sentences (questions from the room, "let me go back", random noise, passing mentions of an earlier slide), the typed decision model on OpenRouter (typesafe/jev-1.14) got 13 right and gpt-4.1-mini got 11. The chat model sometimes goes back to an earlier slide when you only mention it in passing. `auto` uses the decision model when its key is in `.env`, and the chat model otherwise, or when the first one fails.
+**Which model.** I tested two models on the example deck. On the four talk slides, both models marked all the points and changed the slide at the correct sentence. I also tested 14 difficult sentences: questions from the room, "let me go back", random noise, and short mentions of an earlier slide. The typed decision model on OpenRouter (typesafe/jev-1.14) was correct 13 times. gpt-4.1-mini was correct 11 times. The chat model sometimes returns to an earlier slide when you only mention that slide.
+
+With `auto`, the server uses the decision model if its key is in `.env`. If that key is not there, or if the decision model fails, the server uses the chat model.
 
 ## Only my voice (optional)
 
@@ -107,47 +110,64 @@ Everything is in `config.json`.
 python fetch_voice_model.py
 ```
 
-This downloads a speaker model of about 26 MB (WeSpeaker ResNet34 trained on VoxCeleb, converted by the sherpa-onnx project, CC BY 4.0). Restart the server, then in the remote's settings tap **Learn my voice** and talk normally for 30 seconds. **Learn the room** listens to other people for 15 seconds, which helps tell the voices apart. Then turn on **Only my voice**.
+This command downloads a speaker model of approximately 26 MB. It is WeSpeaker ResNet34, trained on VoxCeleb and converted by the sherpa-onnx project (CC BY 4.0).
 
-It's honestly not perfect: in a real room, other voices can score close to yours, so try it in the room before you rely on it.
+1. Restart the server.
+2. In the settings of the remote, tap **Learn my voice**, and talk normally for 30 seconds.
+3. Tap **Learn the room**. The server listens to other people for 15 seconds, and this helps it to identify the different voices.
+4. Select **Only my voice**.
+
+This check is not perfect. In a real room, other voices can get a score near your score. Test it in the room before your talk.
 
 ## Privacy and safety
 
 - The sound stays on your computer.
-- The server listens on your network so your phone can reach it. Other devices can only open the remote, and only with the key in the QR code. Web pages from other sites can't send it commands.
-- The text of each sentence goes to the model you choose, with your slide topics, points and script.
-- `logs/` keeps one line for each sentence heard and each decision, on your computer only, so you can see what happened after a rehearsal. Delete it whenever you like.
-- Your key, the logs and your voiceprint are listed in `.gitignore`, so they don't end up in a repository by accident.
+- The server is open on your network, so that your phone can connect to it. Other devices can open only the remote, and only with the key in the QR code. Web pages from other sites cannot send commands to the server.
+- The deck sends the text of each sentence to the model that you choose. It also sends your slide topics, your points and your script.
+- `logs/` keeps one line for each sentence and each decision, only on your computer. After a rehearsal, you can read what happened. You can delete this folder at any time.
+- `.gitignore` contains your key, the logs and your voiceprint, so git does not add them to a repository by accident.
 
 ## Known limits
 
-- Tested on Windows 11 only. Mac and Linux should work, but I haven't tried them.
-- Tested in English. Other languages need a multilingual speech model (`small` instead of `small.en`) and the right `language` code.
-- A noisy room or a far microphone makes everything worse. A headset or a clip-on microphone helps a lot.
-- Each decision takes about one second, so the slide moves a moment after you finish your sentence.
-- It's a prototype, so expect a few rough edges.
+- I tested it only on Windows 11. It should work on Mac and Linux, but I did not test it there.
+- I tested it only in English. For a different language, use a multilingual speech model (`small`, not `small.en`) and the correct `language` code.
+- A noisy room or a microphone far from you makes the results worse. A headset or a clip-on microphone gives much better results.
+- Each decision takes approximately one second. So the slide changes a short time after the end of your sentence.
+- It is a prototype, so some parts are not finished.
 
 ## Related work
 
-The idea itself is not new, and a few projects got there first:
+The idea is not new. Other projects did parts of it before this one:
 
-- [StageMate](https://github.com/Langhalsdino/StageMate) (2017) is the closest one. It ticks off each point in a presenter view, and the last point can move to the next slide. It listens for a list of keywords for each point, where this one looks for the meaning.
-- [VocalSlide](https://github.com/Keboo/VocalSlide) moves PowerPoint slides with speech to text and a small language model, both on the laptop. It goes to whichever slide you talk about, forward or back, but it doesn't follow your points.
-- [moves](https://github.com/mdonmez/moves-cli) matches what you say to parts of a written script. Its author stopped it for two reasons: the delay, and the fact that speakers react to a slide only after it changes. The closing-line rule is meant to help with the second one, because the slide changes in the pause you make anyway after your closing line. The delay is still there.
-- [Say It All](https://arxiv.org/abs/2103.14491) (2021) is a research project that highlights the parts of a slide you have already described. It doesn't move the slides.
+- [StageMate](https://github.com/Langhalsdino/StageMate) (2017) is the most similar project. It marks each point in a presenter view, and the last point can change the slide. StageMate looks for a list of keywords for each point. This project looks for the meaning of the sentence.
+- [VocalSlide](https://github.com/Keboo/VocalSlide) changes PowerPoint slides with speech to text and a small language model, both on the laptop. It goes to the slide that you talk about, forward or backward. It does not follow your points.
+- [moves](https://github.com/mdonmez/moves-cli) compares what you say with parts of a written script. Its author stopped the project for two reasons. The first reason is the delay. The second reason is that speakers react to a slide only after it changes. I made the closing-line rule for the second problem: the slide changes in the pause after your closing line. The delay is still there.
+- [Say It All](https://arxiv.org/abs/2103.14491) (2021) is a research project. It highlights the parts of a slide that you already described. It does not change the slides.
 
-So what this one adds is mostly the combination: points in your own words, a slide that knows when it's done, going back and returning, questions from the room, the voice check and the phone remote.
+This project combines the functions below. I did not find a different project that has all of them:
+
+- points in your own words,
+- the closing-line rule,
+- a return to earlier slides,
+- questions from the room,
+- the voice check,
+- the phone remote.
 
 ## Credits
 
-faster-whisper (MIT) for speech to text, sounddevice for the microphone, sherpa-onnx (Apache 2.0) and a WeSpeaker model (CC BY 4.0) for the optional voice check, and qrcode for the phone link.
+This project uses:
+
+- faster-whisper (MIT) for speech to text,
+- sounddevice for the microphone,
+- sherpa-onnx (Apache 2.0) and a WeSpeaker model (CC BY 4.0) for the optional voice check,
+- qrcode for the QR code of the phone link.
 
 <!-- repo-only -->
 ## Contact
 
-I'm Adel, and I run [Torem Labs](https://toremlabs.com) in Kyoto. I design and manufacture parts and prototypes, and I help people go from an idea to something real. If you try this, or if you'd like some help with your own project, I'd be really happy to hear from you: adel.alouani@toremlabs.com
+I am Adel, and I run [Torem Labs](https://toremlabs.com) in Kyoto. I design and manufacture parts and prototypes. I help people make real objects from their ideas. If you try this project, or if you want help with your own project, please send me an email: adel.alouani@toremlabs.com
 
 <!-- /repo-only -->
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
