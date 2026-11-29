@@ -21,6 +21,7 @@ body { padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inse
   display: flex; flex-direction: column; gap: 16px; max-width: 640px; margin: 0 auto; }
 .mono { font-family: var(--mono); letter-spacing: .1em; text-transform: uppercase; font-size: 12px; color: var(--dim); }
 .health { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+@media (max-width: 499px) { .health { grid-template-columns: 1fr 1fr; } }   /* the word Microphone needs the width */
 .chip { border: 1px solid var(--line); border-radius: 4px; padding: 7px 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .chip b { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .chip span { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -79,6 +80,8 @@ input[type=range] { width: 100%; }
 .options-head button { padding: 10px 18px; }
 .err { color: var(--bad); font-size: 15px; margin: 0; }
 .err:empty { display: none; }
+.notice { color: var(--warn); font-size: 15px; margin: 0; white-space: pre-line; }
+.notice:empty { display: none; }
 /* The instant answer to a swipe or a tap. */
 .flash { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 20; pointer-events: none; opacity: 0;
   font: 600 34px var(--sans); color: var(--bg); background: var(--text); padding: 16px 28px; border-radius: 8px; }
@@ -101,26 +104,27 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
   <div class="top">
   <div class="health">
     <div class="chip"><b><i class="dot" id="hServer"></i>Server</b><span id="tServer">…</span></div>
-    <div class="chip"><b><i class="dot" id="hDeck"></i>Slides</b><span id="tDeck">…</span></div>
-    <div class="chip"><b><i class="dot" id="hMic"></i>Mic</b><span id="tMic">…</span></div>
+    <div class="chip"><b><i class="dot" id="hDeck"></i>Deck</b><span id="tDeck">…</span></div>
+    <div class="chip"><b><i class="dot" id="hMic"></i>Microphone</b><span id="tMic">…</span></div>
     <div class="chip"><b><i class="dot" id="hJev"></i>Model</b><span id="tJev">…</span></div>
   </div>
   <button type="button" id="openOptions" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 
   <div class="now">
-    <span class="mono" id="sheet">Waiting for the slides</span>
-    <h1 id="title">Open the slides on the laptop</h1>
+    <span class="mono" id="sheet">The deck is not open</span>
+    <h1 id="title">Open the deck on the laptop</h1>
   </div>
 
   <p class="err" id="err"></p>
+  <p class="notice" id="notice"></p>
   <div class="flash" id="flash" aria-hidden="true"></div>
-  <div class="row"><span class="mono" id="checkHead">What to say</span><span class="mono" id="saved"></span></div>
+  <div class="row"><span class="mono" id="checkHead">Points</span><span class="mono" id="saved"></span></div>
   <ul class="checks" id="checks"></ul>
   <button type="button" id="editCues" class="scriptbtn">Edit points</button>
   <textarea hidden id="notes" spellcheck="true" aria-label="Points for this slide"></textarea>
   <button type="button" id="scriptToggle" class="scriptbtn">Show the full script</button>
-  <textarea id="script" hidden spellcheck="true" aria-label="Full script for this slide"></textarea>
+  <textarea id="script" hidden spellcheck="true" aria-label="The full script for this slide"></textarea>
   <p class="next" id="upnext"></p>
 
   <section>
@@ -129,7 +133,7 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
       <dt>Heard</dt><dd id="heard">…</dd>
       <dt>Decision</dt><dd id="decision">…</dd>
     </dl>
-    <div class="row"><span class="mono">Mic level</span><span class="mono" id="levelDb"></span></div>
+    <div class="row"><span class="mono">Microphone level</span><span class="mono" id="levelDb"></span></div>
     <div class="meter" aria-label="Microphone level"><i id="level"></i></div>
   </section>
 
@@ -144,34 +148,36 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
     <span class="mono">Status</span>
     <dl class="kv">
       <dt>Microphone</dt><dd id="dMic">…</dd>
-      <dt>Speech to text</dt><dd id="dAsr">…</dd>
-      <dt>Decision model</dt><dd id="dJev">…</dd>
-      <dt>Spend</dt><dd id="dSpend">…</dd>
+      <dt>Speech-to-text model</dt><dd id="dAsr">…</dd>
+      <dt>Language model</dt><dd id="dJev">…</dd>
+      <dt>Cost</dt><dd id="dSpend">…</dd>
       <dt>This remote</dt><dd id="dRtt">…</dd>
     </dl>
   </section>
 
   <section>
     <span class="mono">Settings</span>
-    <label class="slider"><span>Microphone (pair a Bluetooth headset with the laptop, then pick it here)</span>
+    <label class="slider"><span>Microphone. Laptop default is the microphone that the laptop uses. A wired microphone is safer than a Bluetooth headset.</span>
       <select id="mic" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px"></select></label>
-    <label class="slider"><span>Decision model</span>
+    <button type="button" id="micScan">Look for microphones again</button>
+    <p class="next" id="micScanNote">If the microphone that you selected sends no sound for 15 seconds, the server uses Laptop default.</p>
+    <label class="slider"><span>Language model</span>
       <select id="decider" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px">
-        <option value="auto">Auto: the typed model if it has a key, else the chat model</option>
-        <option value="decisions">Typed model only</option>
-        <option value="chat">Chat model only</option>
+        <option value="auto">Auto: the typed decision model first, then the chat model</option>
+        <option value="decisions">Only the typed decision model</option>
+        <option value="chat">Only the chat model</option>
       </select></label>
-    <label class="slider"><span>The earphone cue plays on</span>
+    <label class="slider"><span>Play the earphone cue on</span>
       <select id="cueWhere" style="grid-column:1/-1;font:400 16px var(--sans);padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px">
-        <option value="laptop">The laptop (headphones on the laptop)</option>
-        <option value="phone">This phone (headphones on the phone)</option>
+        <option value="laptop">The laptop (earphones connected to the laptop)</option>
+        <option value="phone">This phone (earphones connected to the phone)</option>
       </select></label>
-    <label class="slider"><span>Move when the model is this sure of the slide</span><input type="range" id="sure" min="0.5" max="0.99" step="0.01"><output id="sureV"></output></label>
-    <label class="slider"><span>Or this sure, when it also hears that I want to move</span><input type="range" id="fair" min="0.2" max="0.9" step="0.05"><output id="fairV"></output></label>
+    <label class="slider"><span>If the language model is this sure, the deck changes the slide</span><input type="range" id="sure" min="0.5" max="0.99" step="0.01"><output id="sureV"></output></label>
+    <label class="slider"><span>If you also say that you want to change the slide, this is enough</span><input type="range" id="fair" min="0.2" max="0.9" step="0.05"><output id="fairV"></output></label>
   </section>
 
   <section>
-    <span class="mono">Your voice</span>
+    <span class="mono">Voice check</span>
     <p class="next" id="voiceInfo">…</p>
     <div class="meter" id="enrolBar" hidden><i id="enrolFill"></i></div>
     <div class="toggles">
@@ -179,17 +185,17 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
       <button type="button" id="enrollRoom">Learn the room</button>
     </div>
     <button type="button" id="onlyMe">Only my voice: off</button>
-    <label class="slider"><span>How close to my voice a sentence must be</span><input type="range" id="voiceBar" min="0.3" max="0.95" step="0.01"><output id="voiceBarV"></output></label>
+    <label class="slider"><span>How close a sentence must be to your voice</span><input type="range" id="voiceBar" min="0.3" max="0.95" step="0.01"><output id="voiceBarV"></output></label>
   </section>
 
   <section>
-    <span class="mono">Checklist</span>
-    <button type="button" id="resetCover">Start the ticks over</button>
+    <span class="mono">Points</span>
+    <button type="button" id="resetCover">Clear all the ticks</button>
   </section>
 
   <section id="phone" hidden>
-    <span class="mono">Open on the phone (same Wi-Fi)</span>
-    <div class="qr"><img id="qr" alt="QR code for the phone link"><code id="phoneUrl"></code></div>
+    <span class="mono">Scan with your phone (same Wi-Fi)</span>
+    <div class="qr"><img id="qr" alt="QR code that opens the remote on your phone"><code id="phoneUrl"></code></div>
   </section>
   </div>
   <nav class="dock" aria-label="Slide controls">
@@ -210,7 +216,7 @@ const KEY = new URLSearchParams(location.search).get("key") || "";
 const api = (path, body) => fetch(path + (KEY ? (path.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(KEY) : ""),
   body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
 const $ = id => document.getElementById(id);
-const cmd = (c, extra) => api("/api/cmd", { cmd: c, ...extra }).catch(() => $("err").textContent = "The command did not reach the laptop.");
+const cmd = (c, extra) => api("/api/cmd", { cmd: c, ...extra }).catch(() => $("err").textContent = "The server did not receive the command.");
 // Every move answers at once: the title slides that way, a big arrow flashes, and the remote asks the
 // laptop for the new slide straight away. A second move within 0.6 s is ignored, so a double swipe moves once.
 let lastAct = 0;
@@ -223,7 +229,7 @@ function act(c) {
   f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
   const now = document.querySelector(".now");
   now.classList.remove("go-l", "go-r"); void now.offsetWidth; now.classList.add(fwd ? "go-l" : "go-r");
-  $("sheet").textContent = "Moving…";
+  $("sheet").textContent = "One moment…";
   cmd(c).then(() => { setTimeout(tick, 120); setTimeout(tick, 400); });
 }
 $("openOptions").onclick = () => { $("options").hidden = false; };
@@ -243,16 +249,17 @@ function renderVoice(v) {
   $("enrolBar").hidden = !v.enrolling;
   $("enrolFill").style.width = Math.min(100, v.got_s / v.need_s * 100) + "%";
   $("voiceInfo").textContent = v.error ? v.error
-    : !v.ready ? "The voice model is starting."
+    : !v.ready ? "The voice check is not ready yet."
     : v.enrolling === "me" ? `Talk normally, about anything: ${Math.round(v.got_s)} of ${v.need_s} seconds.`
-    : v.enrolling === "room" ? `Stay quiet and let others talk: ${Math.round(v.got_s)} of ${v.need_s} seconds.`
-    : !v.has_print ? "Not learned yet. Tap Learn my voice and talk for 30 seconds."
-    : v.last_sim == null ? `Learned. A sentence counts as mine from ${Math.round(v.threshold * 100)}%.`
-    : v.last_room != null ? `Last sentence: ${v.last_me ? "you" : "not you"} (you ${Math.round(v.last_sim * 100)}%, room ${Math.round(v.last_room * 100)}%).`
-    : `Last sentence: ${Math.round(v.last_sim * 100)}% match, ${v.last_me ? "you" : "not you"}. Mine from ${Math.round(v.threshold * 100)}%.${v.has_room ? "" : " Learn the room to tell other voices apart."}`;
+    : v.enrolling === "room" ? `Stay quiet, and let other people talk: ${Math.round(v.got_s)} of ${v.need_s} seconds.`
+    : !v.has_print ? "The server does not know your voice yet. Tap Learn my voice and talk for 30 seconds."
+    : v.last_sim == null ? `The server knows your voice. A sentence is yours from a ${Math.round(v.threshold * 100)}% match.`
+    : v.last_room != null ? `Last sentence: ${v.last_me ? "you" : "not you"}. Your voice: ${Math.round(v.last_sim * 100)}%, the room: ${Math.round(v.last_room * 100)}%.`
+    : `Last sentence: ${v.last_me ? "you" : "not you"}, with a ${Math.round(v.last_sim * 100)}% match. A sentence is yours from a ${Math.round(v.threshold * 100)}% match.${v.has_room ? "" : " Tap Learn the room. This helps the server to identify other voices."}`;
+  if (v.note) $("voiceInfo").textContent += " " + v.note;     // the result of a learning, for one minute
   learning = v.enrolling;
-  $("enroll").textContent = v.enrolling ? "Stop learning" : v.has_print ? "Learn my voice again" : "Learn my voice";
-  $("enrollRoom").textContent = v.enrolling ? "Stop learning" : v.has_room ? "Learn the room again" : "Learn the room";
+  $("enroll").textContent = v.enrolling ? "Stop" : v.has_print ? "Learn my voice again" : "Learn my voice";
+  $("enrollRoom").textContent = v.enrolling ? "Stop" : v.has_room ? "Learn the room again" : "Learn the room";
   $("onlyMe").textContent = `Only my voice: ${v.only_me ? "on" : "off"}`;
   $("onlyMe").classList.toggle("on", !!v.only_me);
   $("onlyMe").disabled = !v.has_print;
@@ -308,7 +315,7 @@ addEventListener("resize", fitNotes);
 $("editCues").onclick = () => {
   const editing = $("notes").hidden;
   $("notes").hidden = !editing; $("checks").hidden = editing;
-  $("editCues").textContent = editing ? "Done editing" : "Edit points";
+  $("editCues").textContent = editing ? "Done" : "Edit points";
   if (editing) { fitNotes(); $("notes").focus(); } else if (dirty) saveNotes();
 };
 function renderChecks(s, p) {
@@ -316,13 +323,14 @@ function renderChecks(s, p) {
   const ticks = s.cover && s.cover.slide === p.cur ? s.cover.covered : [];
   const html = cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${c.replace(/</g, "&lt;")}</li>`).join("");
   if ($("checks").innerHTML !== html) $("checks").innerHTML = html;
-  const done = cues.length > 0 && cues.every((_, i) => ticks[i]);
+  // The server says when the slide is done: all points, or the closing point with at most one other missing.
+  const done = cues.length > 0 && !!(s.cover && s.cover.slide === p.cur && s.cover.done);
   const said = ticks.filter(Boolean).length;
   $("checks").classList.toggle("done", done);
   $("checkHead").classList.toggle("done", done);
   const revisit = s.cover && s.cover.slide === p.cur && s.cover.done_on_arrival;
-  $("checkHead").textContent = !cues.length ? "What to say" : done ? (revisit ? "All said before · stays here" : "All said · moving on")
-    : `What to say · ${said} of ${cues.length} said`;
+  $("checkHead").textContent = !cues.length ? "Points" : done ? (revisit ? "All said before · the slide stays" : "All said · next slide")
+    : `Points · ${said} of ${cues.length} said`;
 }
 
 // The full script: what could ideally be said on this slide. Hidden until asked for; the choice is remembered.
@@ -349,7 +357,7 @@ async function saveScript() {
 }
 $("notes").addEventListener("input", () => {
   fitNotes();
-  dirty = true; $("saved").textContent = "editing";
+  dirty = true; $("saved").textContent = "changed";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNotes, 700);
 });
@@ -383,18 +391,21 @@ async function tickOnce() {
     s = await r.json();
   } catch {
     dot($("hServer"), "bad"); $("tServer").textContent = "no answer";
-    $("err").textContent = "The laptop does not answer. Same Wi-Fi?";
+    $("err").textContent = "The server does not answer. Is the phone on the same Wi-Fi as the laptop?";
     return;
   }
   const rtt = Math.round(performance.now() - t);
   $("err").textContent = "";
   dot($("hServer"), rtt < 300 ? "ok" : "warn"); $("tServer").textContent = `${rtt} ms`;
-  $("dRtt").textContent = `answers in ${rtt} ms`;
+  $("dRtt").textContent = `the server answers in ${rtt} ms`;
 
-  const p = s.presenter, alive = s.deck_age != null && s.deck_age < 6;
-  dot($("hDeck"), alive ? "ok" : "bad"); $("tDeck").textContent = alive ? p.label.replace("Slide ", "") : "not open";
-  $("sheet").textContent = alive ? p.label : "The slides are not open";
-  $("title").textContent = p.titles[p.cur] || "Open the slides on the laptop";
+  // A hidden slides page reports only about once a minute, so it counts as open for 75 s.
+  const p = s.presenter, alive = s.deck_age != null && (s.deck_age < 6 || (p.hidden && s.deck_age < 75));
+  const hidden = alive && p.hidden;
+  dot($("hDeck"), !alive ? "bad" : hidden ? "warn" : "ok");
+  $("tDeck").textContent = !alive ? "not open" : hidden ? "hidden" : p.label.replace("Slide ", "");
+  $("sheet").textContent = alive ? p.label : "The deck is not open";
+  $("title").textContent = p.titles[p.cur] || "Open the deck on the laptop";
   const v = $("voice"); v.classList.toggle("on", !!p.voice);
   v.textContent = p.voice ? "Voice on" : "Voice off";
 
@@ -430,10 +441,16 @@ async function tickOnce() {
   for (const b of $("list").children) b.onclick = () => cmd("go", { i: +b.dataset.i });
 
   const m = s.mic;
-  dot($("hMic"), !m.ready ? "bad" : p.voice ? "ok" : "warn");
-  $("tMic").textContent = !m.ready ? "starting" : p.voice ? `on · ${m.engine}` : "ready, off";
-  $("dMic").textContent = m.error ? m.error : m.ready ? `${m.device} · level ${m.level_db} dB` : "starting up";
-  $("dAsr").textContent = m.asr_ms != null ? `${m.engine}, last phrase in ${m.asr_ms} ms, ${ago(m.heard_age)}` : "nothing heard yet";
+  dot($("hMic"), !m.ready ? "bad" : m.fallback ? "warn" : p.voice ? "ok" : "warn");
+  $("tMic").textContent = !m.ready ? (m.error ? "off" : "not ready") : m.fallback ? "changed" : p.voice ? `on · ${m.engine}` : "voice off";
+  const changed = m.fallback ? `Changed from ${m.fallback.from}, because it ${m.fallback.why}.` : "";
+  $("dMic").textContent = m.error ? m.error : m.ready ? `${m.device} · level ${m.level_db} dB${changed ? ". " + changed : ""}` : "Not ready yet. The server loads the speech-to-text model.";
+  // What the speaker must know at once: the screen may not change, or another microphone listens now.
+  const notes = [];
+  if (hidden) notes.push("The deck window is behind another window or minimised, so the screen can show an old slide. Click the deck window.");
+  if (m.ready && m.fallback) notes.push(`The server changed the microphone to ${m.device}, because ${m.fallback.from} ${m.fallback.why}.`);
+  if ($("notice").textContent !== notes.join("\n")) $("notice").textContent = notes.join("\n");
+  $("dAsr").textContent = m.asr_ms != null ? `${m.engine}, last sentence in ${m.asr_ms} ms, ${ago(m.heard_age)}` : "no sentence yet";
   $("levelDb").textContent = m.level_db == null ? "" : `${Math.round(m.level_db)} dB`;
   $("level").style.width = m.level_db == null ? "0" : Math.max(0, Math.min(100, (m.level_db + 70) * 1.6)) + "%";
   $("heard").textContent = m.heard ? `"${m.heard}" · ${ago(m.heard_age)}` : "…";
@@ -446,7 +463,7 @@ async function tickOnce() {
   $("dJev").textContent = j.ok === null ? "no decision yet"
     : j.ok ? `${j.name || j.via}, last answer in ${j.ms} ms` : j.error;
   if (document.activeElement !== $("decider") && s.decider) $("decider").value = s.decider;
-  $("dSpend").textContent = `$${j.spent_usd.toFixed(4)} of $${j.cap_usd.toFixed(2)} cap (counted for the typed model only)`;
+  $("dSpend").textContent = `$${j.spent_usd.toFixed(4)} of $${j.cap_usd.toFixed(2)}. The server counts only the cost of the typed decision model.`;
 
   if (Date.now() - settingsTouched > 3000) {
     for (const id of ["sure", "fair"]) { $(id).value = s.settings[id]; $(id + "V").textContent = Math.round(s.settings[id] * 100) + "%"; }
@@ -455,17 +472,28 @@ async function tickOnce() {
     $("phone").hidden = false; $("phoneUrl").textContent = s.phone_url; $("qr").src = "/api/qr.png";
   }
 }
+// The microphones by name: their numbers change when the laptop reads the list again.
+const escHtml = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 async function loadMics() {
   try {
     const m = await (await api("/api/mics")).json();
     $("mic").innerHTML = `<option value="">Laptop default</option>` +
-      m.mics.map(x => `<option value="${x.i}" ${x.i === m.picked ? "selected" : ""}>${x.name}</option>`).join("");
+      m.mics.map(x => `<option value="${escHtml(x.name)}" ${x.name === m.picked ? "selected" : ""}>${escHtml(x.name)}</option>`).join("");
   } catch {}
 }
 $("cueWhere").onchange = () => { cueWhere = $("cueWhere").value; cmd("cuewhere", { value: cueWhere }); paintCue(); };
 $("decider").onchange = () => cmd("decider", { value: $("decider").value });
-$("mic").onchange = () => cmd("mic", { i: $("mic").value === "" ? null : +$("mic").value });
+$("mic").onchange = () => cmd("mic", { name: $("mic").value || null });
 $("mic").onfocus = loadMics;
+// Read the microphone list again while the server runs, for a headset that was paired after the start.
+$("micScan").onclick = async () => {
+  $("micScan").disabled = true; $("micScanNote").textContent = "One moment…";
+  let r = {};
+  try { r = await (await cmd("micscan")).json(); } catch {}
+  await loadMics();
+  $("micScan").disabled = false;
+  $("micScanNote").textContent = r.error || (r.device ? `The server uses ${r.device}.` : "");
+};
 loadMics();
 // Swipe like turning a page: left for the next slide, right to go back. Not while typing cues, and only a clearly
 // sideways move, so scrolling up and down never changes the slide.

@@ -1,26 +1,32 @@
 """Listening Slides: a slide deck that follows your voice.
 
     pip install -r requirements.txt
-    python server.py         then open http://127.0.0.1:8090, press F for full screen and V to listen
+    python server.py                   then open http://127.0.0.1:8090, press F for full screen and V to listen
+    python server.py --no-mic          use only the arrow keys and the remote
+    python server.py --wav talk.wav    a test: the server plays a 16 kHz mono WAV file in place of the microphone
 
-The phone remote (/remote.html) runs on this computer or on a phone. The phone link carries a key made at the first
-start, so nobody else on the network can drive the slides.
+You can open the remote (/remote.html) on the laptop or on a phone. The phone link contains a key that the server
+makes at the first start, so other people on the network cannot control your slides.
 
-The sound never leaves this computer: the microphone goes to a local speech-to-text model, and only the text of
-each phrase goes to the decision model set in config.json. The arrow keys always work, so the voice is a bonus,
-not a dependency.
+The sound stays on the laptop: a speech-to-text model on the laptop changes it into text. The server sends only
+text to the language model that you set in config.json. The arrow keys always work, so you can give your talk
+without the voice control.
 
-Made by Adel Alouani. MIT license. A working prototype, shared as is.
+Made by Adel Alouani. MIT license. This is a working prototype, and I share it as it is.
 """
+import collections
 import glob
+import http.client
 import json
 import math
 import os
 import queue
+import re
 import secrets
 import shutil
 import socket
 import site
+import ssl
 import string
 import subprocess
 import sys
@@ -29,16 +35,28 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import zlib
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
 
+# IPv4 first. On one test network, the IPv6 addresses of the model host never connected. Each request then waited
+# on each IPv6 address before it used IPv4, and a decision took 16.5 s, not 0.4 s. A cafe or event network can do the
+# same. If no IPv4 address answers, the server still tries IPv6 after it.
+_getaddrinfo = socket.getaddrinfo
+socket.getaddrinfo = lambda *a, **kw: sorted(_getaddrinfo(*a, **kw), key=lambda info: info[0] != socket.AF_INET)
+
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
 PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv[:-1] else int(CONFIG.get("port", 8090))
 RATE = 16000
+# This start of the server. A slides page from an earlier start reloads itself, so no old page runs next to the new.
+BOOT = secrets.token_hex(4)
+# Test mode: python server.py --wav FILE plays a 16 kHz mono WAV file into the listener in real time, in place of the
+# microphone, then silence. The whole chain runs (phrases, decisions, moves) with nobody talking.
+WAV_FEED = sys.argv[sys.argv.index("--wav") + 1] if "--wav" in sys.argv[:-1] else None
 
 
 def load_env():
@@ -60,9 +78,20 @@ load_env()
 #   "auto":      the typed endpoint when its key is set, and the chat endpoint when it fails or has no key.
 # Keys are read from the environment and are never printed or logged.
 DECIDER = CONFIG["decider"]
-REST_S = 60          # after the typed endpoint fails, the chat endpoint answers alone for this long
+# Time limits for one decision. In a replay of a 132-sentence script, the typed endpoint answered in 0.41 s (median)
+# and 1.4 s at worst, a chat model in 0.97 s and 4.3 s at worst. With one long limit for each model, a dead network
+# held every sentence for 16 s, and no slide moved by voice.
+TIMEOUT_S = {"decisions": float(DECIDER.get("decisions", {}).get("timeout_s", 2.5)),
+             "chat": float(DECIDER.get("chat", {}).get("timeout_s", 4.0))}
+HEDGE_S = float(DECIDER.get("hedge_s", 1.2))     # the typed endpoint is silent this long: ask the chat model too
+BUDGET_S = float(DECIDER.get("budget_s", 3.0))   # no answer by then: no decision for this sentence, the keys still work
+REST_S = float(DECIDER.get("rest_s", 600))       # a model that failed rests until a test call finds it back
 spent_usd = 0.0
-MODEL = {"ok": None, "choice": "", "p": None, "ms": None, "error": None, "at": 0.0, "via": None, "rest_until": 0}
+spent_lock = threading.Lock()
+MODEL = {"ok": None, "choice": "", "p": None, "ms": None, "error": None, "at": 0.0, "via": None,
+         "rest_until": 0.0, "chat_rest_until": 0.0}
+NET = ThreadPoolExecutor(max_workers=16)         # the calls to the models; a late answer ends here and is not used
+PROBE = {m: {"busy": False, "at": 0.0} for m in ("decisions", "chat")}   # the test calls that find a model back
 
 
 def key_for(section):
@@ -79,10 +108,12 @@ POINTS_FILE = HERE / "points.json"
 SCRIPT_FILE = HERE / "script.json"
 TEXT_FILES = {"cues": POINTS_FILE, "script": SCRIPT_FILE}
 notes_lock = threading.Lock()
-PRESENTER = {"cur": 0, "total": 0, "label": "", "titles": [], "voice": False, "deck_seen": 0.0}
+deck_lock = threading.Lock()
+PRESENTER ={"cur": 0, "total": 0, "label": "", "titles": [], "voice": False, "deck_seen": 0.0, "hidden": False}
 # The earphone cue plays where the speaker's headphones are: on this computer, or on the phone.
 SETTINGS = {"sure": float(CONFIG.get("sure", 0.85)), "fair": float(CONFIG.get("fair", 0.5)), "cue": False, "cue_on": "laptop"}
-MIC = {"error": None, "ready": False, "device": None, "engine": None, "level_db": None, "heard": "", "heard_at": 0.0, "asr_ms": None}
+MIC = {"error": None, "ready": False, "device": None, "engine": None, "level_db": None, "heard": "", "heard_at": 0.0, "asr_ms": None,
+       "fallback": None}
 # What a phone may open; everything else answers only to this computer.
 REMOTE_PATHS = ("/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/manifest.webmanifest", "/sw.js",
                 "/api/state", "/api/cmd", "/api/notes", "/api/mics")
@@ -90,20 +121,50 @@ REMOTE_PATHS = ("/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/ma
 STATIC = ("/slides.html", "/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/manifest.webmanifest", "/sw.js")
 MEDIA = (HERE / "media").resolve()
 # Which microphone to listen to: None is the default one; the remote can pick another, like a Bluetooth headset.
-MIC_PICK = {"device": None, "changed": threading.Event()}
+# The pick is kept by its name, because the numbers of the microphones change when the list is read again. The list
+# is read again when a microphone comes or goes, or when the remote asks.
+MIC_PICK = {"device": None, "name": None, "changed": threading.Event(), "rescan": threading.Event(),
+            "scanned": threading.Event(), "listening": False, "fell_back": False}
+SD_LOCK = threading.Lock()      # the audio library starts again only while nothing else uses it
+NO_SOUND_S = 15                 # the picked microphone gives no usable sound this long: change to the default one
+SILENT = 1e-6                   # a level under this is digital silence, not a quiet room
 # Which points have been said, in any words, per slide. A slide keeps its ticks when the talk jumps away and comes
 # back; every list starts over when the talk starts again at slide 1.
 COVER_ALL = {}
 COVER = {"slide": None, "covered": [], "done": False, "done_on_arrival": False}
+ARRIVED_DONE = {}    # per slide: were all its points said when the talk last came to it?
+
+
+def ticks_of(slide, n):
+    """The checklist of slide (0-based) with n points: a new list if it has none or its points changed."""
+    ticks = COVER_ALL.get(slide)
+    if ticks is None or len(ticks) != n:
+        ticks = COVER_ALL[slide] = [False] * n
+        ARRIVED_DONE[slide] = False
+        if COVER["slide"] == slide:
+            COVER.update(covered=ticks, done=False)
+    return ticks
+
+
+def all_said(ticks):
+    """The slide is done when every point is said. With last_point_closes and allow_one_missing, it is also done when
+    the closing point is said and at most one other point is missing: speakers skip a point now and then, in their
+    own words. In one rehearsal, a slide waited after its closing line for a point said in other words. A slide with
+    fewer than 3 points needs all of them."""
+    if not ticks:
+        return False
+    if all(ticks):
+        return True
+    return (bool(CONFIG.get("last_point_closes", True)) and bool(CONFIG.get("allow_one_missing", True))
+            and len(ticks) >= 3 and ticks[-1] and sum(not t for t in ticks[:-1]) <= 1)
 
 
 def reset_cover(slide):
     """Point the live checklist at this slide's list."""
     cues, _ = slide_texts(slide)
-    ticks = COVER_ALL.get(slide)
-    if ticks is None or len(ticks) != len(cues):
-        ticks = COVER_ALL[slide] = [False] * len(cues)
-    done = bool(cues) and all(ticks)
+    ticks = ticks_of(slide, len(cues))
+    done = all_said(ticks)
+    ARRIVED_DONE[slide] = done
     COVER.update(slide=slide, covered=ticks, done=done, done_on_arrival=done)
 
 
@@ -117,7 +178,8 @@ def log(kind, **kw):
     LOG_DIR.mkdir(exist_ok=True)
     line = json.dumps({"t": time.strftime("%H:%M:%S"), "kind": kind, "slide": PRESENTER.get("cur", 0) + 1, **kw},
                       ensure_ascii=False)
-    with log_lock, open(LOG_DIR / f"{time.strftime('%Y-%m-%d')}.jsonl", "a", encoding="utf-8") as f:
+    name = ("test-" if WAV_FEED else "") + time.strftime("%Y-%m-%d")     # a test run keeps its own log
+    with log_lock, open(LOG_DIR / f"{name}.jsonl", "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
 
@@ -133,7 +195,7 @@ ROOM_FILE = HERE / "roomprint.npy"
 ROOM_MARGIN = 0.04
 VOICE = {"ready": False, "has_print": PRINT_FILE.exists(), "has_room": ROOM_FILE.exists(), "only_me": False,
          "threshold": 0.6, "enrolling": None, "need_s": 30, "got_s": 0.0, "last_sim": None, "last_room": None,
-         "last_me": None, "error": None}
+         "last_me": None, "error": None, "note": None, "note_at": 0.0}
 if VOICE_FILE.exists():
     VOICE.update({k: v for k, v in json.loads(VOICE_FILE.read_text(encoding="utf-8")).items() if k in ("only_me", "threshold")})
 voice_print = np.load(PRINT_FILE) if PRINT_FILE.exists() else None
@@ -142,8 +204,14 @@ enrol_embs = []
 
 
 def finish_room():
-    """Average other people's phrases into the room's print."""
+    """Average other people's phrases into the room's print. With no phrase of theirs, the print stays as it was: a
+    print made of nothing tells no voices apart."""
     global room_print
+    if not enrol_embs:
+        VOICE.update(enrolling=None, got_s=0.0, note="The server heard no other voices, so nothing changed. Tap Learn the room again while other people talk.",
+                     note_at=time.time())
+        log("room not learned: no voices heard")
+        return
     mean = np.array(enrol_embs).mean(axis=0)
     room_print = mean / np.linalg.norm(mean)
     np.save(ROOM_FILE, room_print)
@@ -155,7 +223,11 @@ def is_me(emb):
     """The speaker's voice or not, and the two scores behind it."""
     sim = round(float(emb @ voice_print), 2)
     room = round(float(emb @ room_print), 2) if room_print is not None else None
-    me = (sim - room >= ROOM_MARGIN and sim >= 0.45) if room is not None else sim >= VOICE["threshold"]
+    # A very strong match with the speaker wins a tie with the room. In one rehearsal, three of the speaker's sentences
+    # scored the same for both prints (0.85 to 0.90) and were ignored, one of them a closing line. In tests, other
+    # voices scored at most 0.76 against the speaker's print.
+    me = ((sim - room >= ROOM_MARGIN and sim >= 0.45) or (sim >= 0.85 and sim >= room)) if room is not None \
+        else sim >= VOICE["threshold"]
     return sim, room, me
 
 
@@ -188,30 +260,91 @@ def broadcast(event):
             q.put(event)
 
 
+# Open connections to the decision models are kept for the next call. On a home network, a new HTTPS connection took
+# 55-95 ms of each 0.4 s decision, and a cafe network takes longer. If the host closed a kept connection, a new one
+# is made.
+SSL_CTX = ssl.create_default_context()
+IDLE_S = 50              # a connection that was not used for this long is closed, not used again
+_idle, _idle_lock = {}, threading.Lock()
+
+
+class HttpStatus(Exception):
+    def __init__(self, code):
+        super().__init__(f"answered {code}")
+        self.code = code
+
+
+def post_json(url, payload, headers, timeout):
+    """Send JSON and return the JSON answer. Raises HttpStatus if the answer is not 200, and an OSError or an
+    http.client error if the host does not answer in time. If this computer has a proxy set, urllib sends it."""
+    u = urllib.parse.urlsplit(url)
+    data = json.dumps(payload).encode()
+    headers = {**headers, "Content-Type": "application/json"}
+    if u.scheme != "https" or urllib.request.getproxies().get("https"):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            raise HttpStatus(e.code)
+    path = (u.path or "/") + ("?" + u.query if u.query else "")
+    for last_try in (False, True):
+        with _idle_lock:
+            pool = _idle.setdefault(u.netloc, [])
+            now = time.monotonic()
+            for c, at in pool:
+                if now - at > IDLE_S:
+                    c.close()
+            pool[:] = [x for x in pool if now - x[1] <= IDLE_S]
+            conn = pool.pop()[0] if pool else None
+        kept = conn is not None
+        if conn is None:
+            conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=SSL_CTX)
+        elif conn.sock is not None:
+            conn.sock.settimeout(timeout)
+        try:
+            conn.request("POST", path, body=data, headers=headers)
+            r = conn.getresponse()
+            body = r.read()
+        except (http.client.RemoteDisconnected, ConnectionError):
+            conn.close()
+            if kept and not last_try:
+                continue                     # the host closed it while it was idle: once more on a new connection
+            raise
+        except Exception:
+            conn.close()
+            raise
+        if r.will_close:
+            conn.close()
+        else:
+            with _idle_lock:
+                _idle[u.netloc].append((conn, time.monotonic()))
+        if r.status != 200:
+            raise HttpStatus(r.status)
+        return json.loads(body)
+
+
 def typed_decide(state, questions):
     """One call to the typed decision endpoint; returns its answers."""
     global spent_usd
     d = DECIDER["decisions"]
     if spent_usd >= float(d.get("budget_usd", 0.5)):
-        MODEL.update(ok=False, error="budget used up", at=time.time())
-        raise RuntimeError("the decision budget for this run is used up")
+        MODEL.update(ok=False, error="the typed decision model reached its cost limit for this run", at=time.time())
+        raise RuntimeError("the typed decision model reached its cost limit for this run")
     key = key_for(d)
     if not key:
-        raise RuntimeError(f"no key for the decision model: set {d.get('key_env')} in .env")
-    req = urllib.request.Request(d["url"], data=json.dumps({"model": d["model"], "state": [x for x in state if x],
-                                                            "questions": questions, "user": "listening-slides"}).encode(),
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                          "X-Title": "Listening Slides"})
+        raise RuntimeError(f"the typed decision model has no key: write {d.get('key_env')} in .env")
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            answer = json.load(r)
-    except urllib.error.HTTPError as e:
-        MODEL.update(ok=False, error=f"answered {e.code}", at=time.time())
-        raise RuntimeError(f"the decision model answered {e.code}")
+        answer = post_json(d["url"], {"model": d["model"], "state": [x for x in state if x], "questions": questions,
+                                      "user": "listening-slides"},
+                           {"Authorization": f"Bearer {key}", "X-Title": "Listening Slides"}, TIMEOUT_S["decisions"])
+    except HttpStatus as e:
+        MODEL.update(ok=False, error=f"the typed decision model answered with error {e.code}", at=time.time())
+        raise RuntimeError(f"the typed decision model answered with error {e.code}")
     except Exception:
-        MODEL.update(ok=False, error="could not be reached", at=time.time())
-        raise RuntimeError("the decision model could not be reached")
-    spent_usd += float(answer.get("usage", {}).get("cost") or 0)
+        MODEL.update(ok=False, error="the server could not connect to the typed decision model", at=time.time())
+        raise RuntimeError("the server could not connect to the typed decision model")
+    with spent_lock:
+        spent_usd += float(answer.get("usage", {}).get("cost") or 0)
     return answer.get("answers", {})
 
 
@@ -231,9 +364,14 @@ def chat_decide(state, questions):
     q["criteria"] = {**q["criteria"], "stay": "None of the slides: small talk, noise, or not about any slide's topic."}
     q["instructions"] = "Which slide's topic is the sentence just said about?"
     screen = [x for x in state if x and x.startswith("A live talk with")][:1]
-    side = POOL.submit(chat_call, ["A live talk, followed from its speech transcript.", *screen, *just, MISHEARD], {"slide": q})
+    side = NET.submit(chat_call, ["A live talk, followed from its speech transcript.", *screen, *just, MISHEARD], {"slide": q})
     out = chat_call(state, {k: v for k, v in questions.items() if k != "slide"})
-    out.update(side.result(timeout=10))
+    try:
+        out.update(side.result(timeout=TIMEOUT_S["chat"] + 0.5))
+    except RuntimeError:
+        raise
+    except Exception:
+        raise RuntimeError("the server could not connect to the chat model")
     return out
 
 
@@ -246,8 +384,8 @@ def chat_call(state, questions):
     b = DECIDER["chat"]
     key = key_for(b)
     if not key and b.get("key_env"):
-        MODEL.update(ok=False, error=f"no key: set {b['key_env']} in .env", at=time.time())
-        raise RuntimeError(f"no key for the chat model: set {b['key_env']} in .env")
+        MODEL.update(ok=False, error=f"the chat model has no key: write {b['key_env']} in .env", at=time.time())
+        raise RuntimeError(f"the chat model has no key: write {b['key_env']} in .env")
     letters = {}
     lines = []
     on_screen = any(x and "screen now shows" in x for x in state)
@@ -268,17 +406,15 @@ def chat_call(state, questions):
                 {"role": "user", "content": "\n".join(x for x in state if x) + "\n\nQuestions:\n" + "\n".join(lines)}]
     body = {"model": b["model"], "messages": messages, "logprobs": True, "top_logprobs": 12,
             "max_tokens": 12 * len(questions) + 20, "temperature": 0, **b.get("extra", {})}
-    headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
-    req = urllib.request.Request(b["url"], data=json.dumps(body).encode(), headers=headers)
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            choice = json.load(r)["choices"][0]
-    except urllib.error.HTTPError as e:
-        MODEL.update(ok=False, error=f"chat model answered {e.code}", at=time.time())
-        raise RuntimeError(f"the chat model answered {e.code}")
+        choice = post_json(b["url"], body, headers, TIMEOUT_S["chat"])["choices"][0]
+    except HttpStatus as e:
+        MODEL.update(ok=False, error=f"the chat model answered with error {e.code}", at=time.time())
+        raise RuntimeError(f"the chat model answered with error {e.code}")
     except Exception:
-        MODEL.update(ok=False, error="chat model could not be reached", at=time.time())
-        raise RuntimeError("the chat model could not be reached")
+        MODEL.update(ok=False, error="the server could not connect to the chat model", at=time.time())
+        raise RuntimeError("the server could not connect to the chat model")
     tokens = (choice.get("logprobs") or {}).get("content") or []
     out, line = {}, ""
     for t in tokens:
@@ -315,24 +451,102 @@ def chat_call(state, questions):
     return out
 
 
-def ask(state, questions):
-    """The typed endpoint first when it has a key, the chat endpoint when it cannot answer. After a failure the typed
-    endpoint rests a minute, so a dead link does not add its timeout to every phrase."""
-    use = DECIDER.get("use", "auto")
-    typed_ready = bool(key_for(DECIDER.get("decisions", {})))
-    if use == "decisions" or (use == "auto" and typed_ready and time.time() >= MODEL["rest_until"]):
-        try:
-            answers = typed_decide(state, questions)
-            MODEL.update(via="decisions", rest_until=0, name=DECIDER["decisions"]["model"])
-            return answers
-        except RuntimeError:
-            if use == "decisions":
-                raise
-            MODEL["rest_until"] = time.time() + REST_S
-            log("chat model in use", why=MODEL.get("error"))
-    answers = chat_decide(state, questions)
-    MODEL.update(via="chat", name=DECIDER["chat"]["model"])
+REST_KEY = {"decisions": "rest_until", "chat": "chat_rest_until"}
+
+
+def call_model(name, state, questions):
+    """One model, with its rest: after a failure the model rests until a test call finds it back (probe below), so
+    a dead link does not hold every sentence."""
+    rest = REST_KEY[name]
+    try:
+        answers = typed_decide(state, questions) if name == "decisions" else chat_decide(state, questions)
+    except RuntimeError:
+        if time.time() >= MODEL[rest]:
+            log("decision model rests", model=name, why=MODEL.get("error"))
+        MODEL[rest] = time.time() + REST_S
+        raise
+    if MODEL[rest]:
+        log("decision model back", model=name)
+    MODEL[rest] = 0.0
+    if name == "decisions":
+        MODEL["chat_rest_until"] = 0.0      # the typed endpoint answers, so the network is back for the chat model too
     return answers
+
+
+def probe(name, state, questions):
+    """While a model rests, the sentence also goes to it in the background, at most once every 5 s. Its answer is
+    not used, but a good answer ends the rest, so the model is back a few seconds after the network. A failed test
+    call starts the rest again, so a rest never ends by itself in the middle of a dead network."""
+    p = PROBE[name]
+    if DECIDER.get("use", "auto") != "auto" or p["busy"] or time.time() - p["at"] < 5:
+        return
+    p.update(busy=True, at=time.time())
+
+    def run():
+        try:
+            call_model(name, state, questions)
+        except Exception:
+            pass
+        finally:
+            p["busy"] = False
+    NET.submit(run)
+
+
+def ask(state, questions, budget=None):
+    """The typed endpoint first, when it has a key. If it fails, the chat model at once; if it is silent for HEDGE_S,
+    the chat model too, and the first answer is used. Raises RuntimeError if no answer comes within the budget. A
+    model that failed rests, so a dead network costs the budget once, and then nothing."""
+    budget = BUDGET_S if budget is None else budget
+    use = DECIDER.get("use", "auto")
+    now = time.time()
+    chat = DECIDER.get("chat", {})
+    typed_ready = bool(key_for(DECIDER.get("decisions", {})))
+    chat_ready = bool(chat.get("url")) and (bool(key_for(chat)) or not chat.get("key_env"))
+    if use == "auto" and not typed_ready and not chat_ready:
+        need = " or ".join(x for x in (DECIDER.get("decisions", {}).get("key_env"), chat.get("key_env")) if x)
+        MODEL.update(ok=False, error=f"no language model has a key: write {need} in .env", at=now)
+        raise RuntimeError(f"no language model has a key: write {need} in .env")
+    typed_on = use == "decisions" or (use == "auto" and typed_ready and now >= MODEL["rest_until"])
+    chat_on = use == "chat" or (use == "auto" and chat_ready and now >= MODEL["chat_rest_until"])
+    if use == "auto":
+        if not typed_on and not chat_on:
+            # Every model with a key rests: ask one anyway, so a short loss of the network costs one sentence, not two.
+            typed_on, chat_on = typed_ready, not typed_ready
+        if typed_ready and not typed_on:
+            probe("decisions", state, questions)
+        if chat_ready and not chat_on:
+            probe("chat", state, questions)
+    t0 = time.monotonic()
+    jobs, errors, hedged = {}, [], False
+    if typed_on:
+        jobs[NET.submit(call_model, "decisions", state, questions)] = "decisions"
+    elif chat_on:
+        jobs[NET.submit(call_model, "chat", state, questions)] = "chat"
+        hedged = True
+    while jobs:
+        spent = time.monotonic() - t0
+        can_hedge = chat_on and not hedged and use == "auto"
+        wait_s = min(budget, HEDGE_S) - spent if can_hedge else budget - spent
+        if wait_s <= 0:
+            if not can_hedge:
+                break
+            jobs[NET.submit(call_model, "chat", state, questions)] = "chat"
+            hedged = True
+            continue
+        done, _ = wait(list(jobs), timeout=wait_s, return_when=FIRST_COMPLETED)
+        for f in done:
+            name = jobs.pop(f)
+            try:
+                answers = f.result()
+            except Exception as e:
+                errors.append(str(e))
+                if name == "decisions" and chat_on and not hedged and use == "auto":
+                    jobs[NET.submit(call_model, "chat", state, questions)] = "chat"
+                    hedged = True
+                continue
+            MODEL.update(via=name, name=DECIDER[name]["model"])
+            return answers
+    raise RuntimeError("; ".join(errors) or "no language model answered in time")
 
 
 MISHEARD = ("The text comes from live speech recognition in a noisy room: words can be misheard, split or cut. "
@@ -366,7 +580,10 @@ def decide(body):
     # instead, so the checklist still fills there.
     talk = body.get("auto", True)
     plan = cues if talk else []
-    if COVER["slide"] != cur - 1 or len(COVER["covered"]) != len(cues):
+    # The list of the slide that was asked about, not COVER["covered"]: COVER follows the slide on screen, and an
+    # answer that came after a slide change used to tick the next slide's points.
+    ticks = ticks_of(cur - 1, len(cues))
+    if COVER["slide"] is None:
         reset_cover(cur - 1)
     heard_here = (body.get("transcript") or "")[-1500:]
     # Two questions: which slide fits what was just said best, and does the speaker want to move, even indirectly?
@@ -396,10 +613,15 @@ def decide(body):
                       f"Everything said since this slide came up: {heard_here}" if heard_here else "",
                       f"Just said: {body['said']}", MISHEARD]
         side = POOL.submit(ask, side_state, cue_questions(cues))
-    answers = ask(state, questions)
+    try:
+        answers = ask(state, questions)
+    except RuntimeError as e:
+        MODEL.update(ok=False, error=str(e)[:160], at=time.time())
+        log("no decision", said=body.get("said"), why=str(e)[:160], ms=round((time.perf_counter() - t) * 1000))
+        raise
     if side is not None:
         try:
-            answers.update(side.result(timeout=8))
+            answers.update(side.result(timeout=BUDGET_S + 1))
         except Exception:
             pass
     a = answers.get("slide", {})
@@ -411,10 +633,15 @@ def decide(body):
     for i in range(len(cues)):
         c = answers.get(f"c{i}", {})
         if c.get("type") == "noul" and float(c.get("noul", 0)) >= 0.5:
-            COVER["covered"][i] = True        # once said, it stays said for this visit of the slide
-    COVER["done"] = bool(cues) and all(COVER["covered"])
-    out["covered"], out["done"] = list(COVER["covered"]), COVER["done"]
-    out["done_now"] = COVER["done"] and not COVER["done_on_arrival"]   # finished during this visit
+            ticks[i] = True                   # once said, it stays said for this visit of the slide
+    done = all_said(ticks)
+    if COVER["slide"] == cur - 1:
+        COVER["done"] = done
+        arrived = COVER["done_on_arrival"]
+    else:
+        arrived = ARRIVED_DONE.get(cur - 1, False)
+    out["covered"], out["done"] = list(ticks), done
+    out["done_now"] = done and not arrived   # finished during this visit
     log("decision", said=body.get("said"), choice=out["choice"], p=round(out["p"], 2), intent=round(out["intent"], 2),
         ticks="".join("x" if c else "o" for c in out["covered"]), done=out["done"], ms=out["ms"], via=MODEL.get("via"))
     MODEL.update(ok=True, error=None, at=time.time(), choice=out["choice"], p=out["p"], ms=out["ms"])
@@ -447,10 +674,86 @@ def slide_texts(i):
 
 
 def slide_words():
-    """Words to expect on the slide on screen, so speech to text spells names and terms right."""
+    """Words to expect on the slide on screen, so speech to text spells names and terms right. They end at the end of
+    a sentence. Cut in the middle of one, the speech model finished that sentence itself and put words in the
+    speaker's mouth (in one rehearsal, "top.", "water." and "end." at the start of real sentences)."""
     cues, script = slide_texts(PRESENTER.get("cur", 0))
-    vocab = CONFIG.get("vocabulary", "").strip()
-    return ((vocab + ". " if vocab else "") + " ".join(cues) + " " + " ".join(script))[:600]
+    vocab = CONFIG.get("vocabulary", "").strip().rstrip(".")
+    text = ((vocab + ". " if vocab else "") + " ".join(c if c[-1:] in ".!?" else c + "." for c in cues if c)
+            + " " + " ".join(script)).strip()
+    if len(text) <= 600:
+        return text
+    cut = text[:600]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > 0 else cut
+
+
+# Words that the speech model makes up from noise, not from speech. In one rehearsal, 26 of 83 phrases were such
+# words: a loop (a 0.9 s sound came back as one word 765 characters long, and took 1.5 s to read) or the model's stock
+# line "Thank you for watching!" (18 times). No real sentence in the logs repeated a word group four times in a row
+# or compressed more than 1.6 times; a loop compresses 10 to 29 times.
+LOOP = re.compile(r"\b(\w+(?:\W+\w+){0,7}?)(?:\W+\1\b){3,}", re.I)
+STOCK = re.compile(r"\b(thank you|thanks)( so much)? for watching\b", re.I)
+
+
+def made_up(text):
+    """Why the speech model made these words up, or None if they look like speech."""
+    data = text.encode()
+    if len(data) >= 40 and len(data) / len(zlib.compress(data)) > 2.4:
+        return "a loop"
+    if LOOP.search(text):
+        return "a loop"
+    words = re.findall(r"[a-z']+", text.lower())
+    runs = collections.Counter(tuple(words[i:i + 4]) for i in range(len(words) - 3))
+    if runs and max(runs.values()) >= 3:
+        return "a loop"
+    if STOCK.search(text):
+        return "a stock line"
+    return None
+
+
+def feed_wav(path, blocks):
+    """The --wav test mode: play a 16 kHz mono 16-bit WAV file into the listener in real time, then silence. The
+    voice check is off, because a test voice is not the speaker's."""
+    import wave
+    with wave.open(path, "rb") as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    VOICE["only_me"] = False
+    stop = threading.Event()
+
+    def run():
+        n = RATE // 10
+        t0 = time.perf_counter()
+        for i in range(0, len(audio), n):
+            if stop.is_set():
+                return
+            chunk = audio[i:i + n]
+            blocks.put(chunk.copy() if len(chunk) == n else np.pad(chunk, (0, n - len(chunk))))
+            time.sleep(max(0.0, t0 + (i // n + 1) * 0.1 - time.perf_counter()))
+        log("test file ended", seconds=round(len(audio) / RATE, 1))
+        while not stop.is_set():
+            blocks.put(np.zeros(n, dtype=np.float32))
+            time.sleep(0.1)
+
+    threading.Thread(target=run, daemon=True).start()
+    MIC.update(device=f"test file {Path(path).name}", ready=True, error=None)
+
+    class Feed:
+        def close(self):
+            stop.set()
+    return Feed()
+
+
+def wav_problem(path):
+    """Why this file cannot be the --wav test feed, or None."""
+    import wave
+    try:
+        with wave.open(path, "rb") as w:
+            if w.getframerate() != RATE or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                return "The test file must be a 16 kHz, mono, 16-bit WAV file."
+    except (OSError, EOFError, wave.Error) as e:
+        return f"The server cannot read the test file ({e})."
+    return None
 
 
 def gpu_dlls():
@@ -493,7 +796,7 @@ def listen():
 
     speaker = None
     if not SPEAKER_MODEL.exists():
-        VOICE["error"] = "Voice check is off: no voice model. Run python fetch_voice_model.py, then restart."
+        VOICE["error"] = "The voice check is off: its model is not on the laptop. Run python fetch_voice_model.py, then start the server again."
     else:
         try:
             import sherpa_onnx
@@ -501,7 +804,7 @@ def listen():
                 sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(SPEAKER_MODEL), num_threads=2))
             VOICE["ready"] = True
         except Exception as e:
-            VOICE["error"] = f"The voice model did not load ({str(e)[:80]})"
+            VOICE["error"] = f"The voice check is off: the server could not load its model ({str(e)[:80]})."
 
     def voice_of(audio):
         st = speaker.create_stream()
@@ -513,11 +816,19 @@ def listen():
     blocks = queue.Queue()
 
     def open_stream(device):
-        device = default_input() if device is None else device
-        st = sd.InputStream(device=device, samplerate=RATE, channels=1, dtype="float32", blocksize=RATE // 10,
-                            callback=lambda data, *_: blocks.put(data[:, 0].copy()))
-        st.start()
-        MIC.update(device=sd.query_devices(device)["name"], ready=True, error=None)
+        if WAV_FEED:
+            return feed_wav(WAV_FEED, blocks)
+        with SD_LOCK:
+            device = default_input() if device is None else device
+            st = sd.InputStream(device=device, samplerate=RATE, channels=1, dtype="float32", blocksize=RATE // 10,
+                                callback=lambda data, *_: blocks.put(data[:, 0].copy()))
+            try:
+                st.start()
+                name = sd.query_devices(device)["name"]
+            except Exception:
+                close_stream(st, wait_s=0.5)
+                raise
+        MIC.update(device=name, ready=True, error=None)
         return st
 
     # No microphone yet (unplugged, or blocked in the system's privacy settings): say so and try again every 5 s.
@@ -526,32 +837,107 @@ def listen():
         try:
             stream = open_stream(None)
         except Exception as e:
-            MIC["error"] = f"no microphone could be opened ({str(e)[:80]}); trying again"
+            MIC["error"] = f"The server could not open a microphone ({str(e)[:80]}). It tries again in a few seconds."
             time.sleep(5)
             try:
-                sd._terminate()          # look for microphones again: one may have been plugged in since
-                sd._initialize()
+                reinit_audio()           # look for microphones again: one may have been plugged in since
             except Exception:
                 pass
-    print(f"listening on {MIC['device']}, speech to text on the {device}", flush=True)
+    print(f"Microphone: {MIC['device']}. The speech-to-text model runs on the {device}.", flush=True)
     # The room's noise floor, learned in the first second and then slowly followed.
     floor, phrase, quiet = 0.01, [], 0
+    MIC_PICK["listening"] = True
+    using_pick = False                   # is the open stream the picked microphone, not the default one?
+    fallback = None                      # why the listener leaves the picked microphone, until the default one listens
+    seen_count, count_at, count_check = mic_count(), 0.0, 0.0
+    last_block = last_sound = last_scan = time.time()
     while True:
+        now = time.time()
+        if not WAV_FEED and now - count_check >= 1:
+            count_check = now
+            # A microphone came or went (a headset connected, a Bluetooth battery died). When the count holds for
+            # 2 s (a Bluetooth headset can add its parts one by one), read the list again. Windows only; on other
+            # systems, the remote's button does it.
+            c = mic_count()
+            if c is not None and c != seen_count:
+                count_at = count_at or now
+                if now - count_at >= 2:
+                    log("microphones changed", was=seen_count, now=c)
+                    seen_count, count_at = c, 0.0
+                    MIC_PICK["fell_back"] = False        # the picked one may be back: try it again
+                    MIC_PICK["rescan"].set()
+                    MIC_PICK["changed"].set()
+            else:
+                count_at = 0.0
+            if using_pick and now - last_sound >= NO_SOUND_S and blocks.empty():
+                # The picked microphone gave no usable sound for 15 s: no sound at all, or only digital silence (a
+                # headset that is off or out of range). Change to the system's default microphone.
+                why = f"sent no sound for {NO_SOUND_S} seconds" if now - last_block >= NO_SOUND_S \
+                    else f"sent only silence for {NO_SOUND_S} seconds"
+                log("microphone changed to the default", was=MIC["device"], why=why)
+                fallback = {"from": MIC["device"], "why": why, "at": now}    # shown once the default one listens
+                MIC_PICK["fell_back"] = True
+                MIC_PICK["changed"].set()
+            elif not using_pick and now - last_block > 5 and now - last_scan > 10 and blocks.empty():
+                log("microphone silent for 5 s: reading the list again")
+                MIC_PICK["rescan"].set()
+                MIC_PICK["changed"].set()
+            elif MIC_PICK["rescan"].is_set() and not closing():
+                MIC_PICK["changed"].set()                # a list read that waited for an old stream to close
+        if MIC_PICK["changed"].is_set() and WAV_FEED:
+            MIC_PICK["changed"].clear()                  # a test file plays on: no microphone to change
+            MIC_PICK["rescan"].clear()
+            MIC_PICK["scanned"].set()
         if MIC_PICK["changed"].is_set():
             MIC_PICK["changed"].clear()
-            stream.close()
-            try:
-                stream = open_stream(MIC_PICK["device"])
-            except Exception as e:
-                stream = open_stream(None)
-                MIC["error"] = f"could not open that microphone ({str(e)[:80]}), back to the default"
+            # Closed in its own thread: the close of a dead Bluetooth headset once held this loop for 56 minutes.
+            close_stream(stream)
+            stream = None
+            while stream is None:
+                pick = None
+                if MIC_PICK["rescan"].is_set() or not MIC.get("ready"):
+                    last_scan = time.time()
+                    if rescan_mics():
+                        MIC_PICK["rescan"].clear()
+                    seen_count = mic_count()
+                if not MIC_PICK["fell_back"] and MIC_PICK.get("name"):
+                    with SD_LOCK:
+                        MIC_PICK["device"] = find_mic(MIC_PICK["name"])
+                    pick = MIC_PICK["device"]
+                    if pick is None:
+                        MIC["fallback"] = {"from": MIC_PICK["name"], "why": "is not connected now", "at": time.time()}
+                for dev in ([pick] if pick is not None else []) + [None]:
+                    try:
+                        stream = open_stream(dev)
+                        using_pick = dev is not None
+                        break
+                    except Exception as e:
+                        MIC.update(ready=False, error=f"The server could not open a microphone ({str(e)[:80]}). It tries again in a few seconds.")
+                        if dev is not None:
+                            MIC["fallback"] = {"from": MIC_PICK["name"], "why": "did not open", "at": time.time()}
+                            MIC_PICK["fell_back"] = True
+                if stream is None:
+                    time.sleep(2)
+            if using_pick or not MIC_PICK.get("name"):
+                MIC["fallback"] = None
+            elif fallback:
+                MIC["fallback"] = fallback
+            fallback = None
             floor, phrase, quiet = 0.01, [], 0
+            last_block = last_sound = time.time()
+            MIC_PICK["scanned"].set()
+            log("microphone", device=MIC["device"], pick=MIC_PICK.get("name"))
         try:
             b = blocks.get(timeout=0.5)
         except queue.Empty:
             continue
+        last_block = time.time()
         level = float(np.sqrt(np.mean(b ** 2)))
+        if level >= SILENT:
+            last_sound = last_block
         MIC["level_db"] = round(20 * np.log10(level + 1e-9), 1)
+        if VOICE["note"] and time.time() - VOICE["note_at"] > 60:
+            VOICE["note"] = None                         # a learning result shows for one minute
         speaking = level > max(floor * 3, 0.006)
         if not phrase:
             floor = 0.95 * floor + 0.05 * level if not speaking else floor
@@ -564,11 +950,20 @@ def listen():
             phrase, quiet = [], 0
             if len(audio) < RATE // 2:
                 continue
-            # Whose voice? While learning, every phrase counts; afterwards, compare with the voiceprint.
+            # Whose voice? While learning, every phrase counts; afterwards, compare with the voiceprint. A test file
+            # (--wav) is nobody's voice, so the check is off then.
             emb, sim, me = None, None, True
-            if speaker is not None:
+            if speaker is not None and not WAV_FEED:
                 emb = voice_of(audio)
                 if VOICE["enrolling"]:
+                    if VOICE["enrolling"] == "room" and voice_print is not None \
+                            and float(emb @ voice_print) >= VOICE["threshold"]:
+                        # While the room is learned, a phrase in the speaker's own voice is not the room. It stays out
+                        # of the room's print, or the deck would learn to ignore the speaker.
+                        VOICE.update(note="That sentence was in your voice, so the server did not use it for the room.",
+                                     note_at=time.time())
+                        log("room learning: own voice left out", voice=round(float(emb @ voice_print), 2))
+                        continue
                     enrol_embs.append(emb)
                     VOICE["got_s"] = round(VOICE["got_s"] + len(audio) / RATE, 1)
                     if VOICE["got_s"] >= VOICE["need_s"]:
@@ -578,16 +973,43 @@ def listen():
                     sim, room, me = is_me(emb)
                     VOICE.update(last_sim=sim, last_room=room, last_me=me)
             t = time.perf_counter()
+            # One try again at a higher temperature catches most loops of made-up words. The answer is at most 20
+            # tokens plus 10 for each second of sound: fast speech is about 9 tokens a second, and a loop then ends in
+            # about 0.1 s, not in 1.5 to 4 s.
             segments, _ = model.transcribe(audio, language=speech.get("language", "en"), beam_size=1, vad_filter=False,
-                                           initial_prompt=slide_words(), condition_on_previous_text=False)
+                                           initial_prompt=slide_words(), temperature=(0.0, 0.4),
+                                           max_new_tokens=int(20 + 10 * len(audio) / RATE),
+                                           condition_on_previous_text=False)
             text = " ".join(s.text.strip() for s in segments).strip()
+            ms = round((time.perf_counter() - t) * 1000)
+            why = made_up(text) if text else None
+            # Fast speech is about 18 characters a second. More text than that for the sound came from the hint, not
+            # from the speaker.
+            if not why and text and len(text) > 20 + 25 * len(audio) / RATE:
+                why = "too many words for the sound"
+            if why:
+                # Not sent to the decks: it would cost a decision, and the stress test would show it to the room.
+                log("dropped", text=text[:200], why=why, asr_ms=ms, seconds=round(len(audio) / RATE, 1))
+                continue
             if text:
-                ms = round((time.perf_counter() - t) * 1000)
                 MIC.update(heard=text, heard_at=time.time(), asr_ms=ms)
                 ignore = VOICE["only_me"] and voice_print is not None and not me
                 log("heard", text=text, asr_ms=ms, seconds=round(len(audio) / RATE, 1), voice=sim,
                     room=VOICE["last_room"] if sim is not None else None, me=me, ignored=ignore)
                 broadcast({"type": "heard", "text": text, "ms": ms, "me": me, "sim": sim, "ignore": ignore})
+
+
+class QuietServer(ThreadingHTTPServer):
+    """The web server, quiet when a browser closes a connection while a file still goes out: a page that reloads
+    stops its videos half-sent, and each cut printed a long error."""
+    # On Windows, the default socket option let a second server start on the same port without an error, and the two
+    # then shared the requests. Now a second start stops with a clear message.
+    allow_reuse_address = os.name != "nt"
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -596,6 +1018,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        # The browser asks for the pages again every time, so an update reaches the phone at once; a page that did not
+        # change comes back as a short 304. Without this, a phone showed an old remote after an update.
+        if self.path.split("?")[0].endswith((".html", ".js", ".webmanifest", "/")):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def local(self):
         """This computer itself, opened as 127.0.0.1 or localhost. A request passed on by a proxy (Tailscale) also
@@ -642,9 +1071,10 @@ class Handler(SimpleHTTPRequestHandler):
         s = {"presenter": PRESENTER, "settings": SETTINGS, "notes": notes, "script": script, "cover": COVER, "voice": VOICE,
              "now": now,
              "deck_age": round(now - PRESENTER["deck_seen"], 1) if PRESENTER["deck_seen"] else None,
-             "mic": {**MIC, "heard_age": round(now - MIC["heard_at"], 1) if MIC["heard_at"] else None},
+             "mic": {**MIC, "heard_age": round(now - MIC["heard_at"], 1) if MIC["heard_at"] else None,
+                     "pick": MIC_PICK["name"]},
              "decider": DECIDER.get("use", "auto"),
-             "model": {**{k: v for k, v in MODEL.items() if k != "rest_until"}, "spent_usd": round(spent_usd, 5),
+             "model": {**{k: v for k, v in MODEL.items() if k not in REST_KEY.values()}, "spent_usd": round(spent_usd, 5),
                        "cap_usd": float(d.get("budget_usd", 0.5)),
                        "age": round(now - MODEL["at"], 1) if MODEL["at"] else None}}
         if self.local():
@@ -661,7 +1091,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            return self.send_json({"error": "This link needs the key from the laptop."}, 403)
+            return self.send_json({"error": "This link needs the key. Scan the QR code on the laptop again."}, 403)
         page, _, query = self.path.partition("?")
         if page == "/api/state":
             return self.send_json(self.state())
@@ -718,25 +1148,33 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if not self.allowed():
-            return self.send_json({"error": "This link needs the key from the laptop."}, 403)
+            return self.send_json({"error": "This link needs the key. Scan the QR code on the laptop again."}, 403)
         if not self.same_origin():
-            return self.send_json({"error": "Only the slides and the remote may send commands."}, 403)
+            return self.send_json({"error": "Only the deck and the remote can send commands."}, 403)
         page = self.path.partition("?")[0]
         if page == "/api/deck":
             b = self.body()
-            # Two open decks: follow the one that changed last; the other's heartbeat only proves it is alive.
-            if b.get("changedAt", 0) >= PRESENTER.get("changedAt", 0) or b.get("id") == PRESENTER.get("id"):
-                if b.get("cur") != PRESENTER.get("cur"):
-                    if SETTINGS["cue"] and SETTINGS["cue_on"] == "laptop" and PRESENTER.get("cur") is not None:
-                        POOL.submit(play_cue, b.get("cur", 0) > PRESENTER.get("cur", 0))
-                    titles = b.get("titles") or []
-                    log("moved", to=b.get("cur", 0) + 1, title=titles[b.get("cur", 0)] if b.get("cur", 0) < len(titles) else "")
-                    if b.get("cur") == 0:
-                        COVER_ALL.clear()
-                    reset_cover(b.get("cur", 0))
-                PRESENTER.update({k: b[k] for k in ("id", "changedAt", "cur", "total", "label", "titles", "voice") if k in b})
-            PRESENTER["deck_seen"] = time.time()
-            return self.send_json({"settings": SETTINGS})
+            # One report at a time: a move and a heartbeat that came in together logged the move twice, and played
+            # the cue twice.
+            with deck_lock:
+                # Two open decks: follow the one that changed last; the other's heartbeat only proves it is alive.
+                if b.get("changedAt", 0) >= PRESENTER.get("changedAt", 0) or b.get("id") == PRESENTER.get("id"):
+                    if b.get("cur") != PRESENTER.get("cur"):
+                        if SETTINGS["cue"] and SETTINGS["cue_on"] == "laptop" and PRESENTER.get("cur") is not None:
+                            POOL.submit(play_cue, b.get("cur", 0) > PRESENTER.get("cur", 0))
+                        titles = b.get("titles") or []
+                        log("moved", to=b.get("cur", 0) + 1, title=titles[b.get("cur", 0)] if b.get("cur", 0) < len(titles) else "")
+                        if b.get("cur") == 0:
+                            COVER_ALL.clear()
+                        reset_cover(b.get("cur", 0))
+                    # A browser stops drawing a window that is covered or minimised: the slides then move, but the
+                    # screen keeps the old picture until a click. The log and the remote say when that happens.
+                    if "hidden" in b and bool(b["hidden"]) != bool(PRESENTER.get("hidden")):
+                        log("slides hidden" if b["hidden"] else "slides shown")
+                    PRESENTER.update({k: b[k] for k in ("id", "changedAt", "cur", "total", "label", "titles", "voice",
+                                                        "hidden") if k in b})
+                PRESENTER["deck_seen"] = time.time()
+            return self.send_json({"settings": SETTINGS, "boot": BOOT})
         if page == "/api/cmd":
             b = self.body()
             cmd = b.get("cmd")
@@ -761,7 +1199,7 @@ class Handler(SimpleHTTPRequestHandler):
                 reset_cover(PRESENTER.get("cur", 0))
             elif cmd == "enroll":
                 enrol_embs.clear()
-                VOICE.update(enrolling="me", need_s=30, got_s=0.0)
+                VOICE.update(enrolling="me", need_s=30, got_s=0.0, note=None)
                 log("voice learning started")
             elif cmd == "stoplearning":
                 enrol_embs.clear()
@@ -769,7 +1207,7 @@ class Handler(SimpleHTTPRequestHandler):
                 log("learning stopped")
             elif cmd == "enrollroom":
                 enrol_embs.clear()
-                VOICE.update(enrolling="room", need_s=15, got_s=0.0)
+                VOICE.update(enrolling="room", need_s=15, got_s=0.0, note=None)
                 log("room learning started")
             elif cmd == "onlyme":
                 VOICE["only_me"] = bool(b.get("on", not VOICE["only_me"])) and voice_print is not None
@@ -778,8 +1216,29 @@ class Handler(SimpleHTTPRequestHandler):
                 VOICE["threshold"] = min(0.95, max(0.2, float(b.get("value", VOICE["threshold"]))))
                 save_voice()
             elif cmd == "mic":
-                MIC_PICK["device"] = b.get("i") if isinstance(b.get("i"), int) else None
+                # The remote sends the microphone's name. An older remote sends its number in the last list.
+                name = b.get("name")
+                if not isinstance(name, str) and isinstance(b.get("i"), int):
+                    name = next((m["name"] for m in MIC_LIST["mics"] if m["i"] == b["i"]), None)
+                MIC_PICK["name"] = name[:200] if isinstance(name, str) and name else None
+                MIC_PICK["fell_back"] = False
+                MIC["fallback"] = None
                 MIC_PICK["changed"].set()
+            elif cmd == "micscan":
+                # "Look for microphones again", on the remote: read the list again, and try the picked one again.
+                MIC_PICK["fell_back"] = False
+                if MIC_PICK["listening"]:
+                    MIC_PICK["scanned"].clear()
+                    MIC_PICK["rescan"].set()
+                    MIC_PICK["changed"].set()
+                    MIC_PICK["scanned"].wait(6)
+                else:
+                    try:
+                        rescan_mics()
+                    except Exception as e:
+                        return self.send_json({"ok": False, "error": f"The server could not read the list of microphones ({str(e)[:80]})."})
+                return self.send_json({"ok": True, "device": MIC.get("device"), "fallback": MIC.get("fallback"),
+                                       **mic_list()})
             elif cmd in ("next", "prev", "voice") or (cmd == "go" and isinstance(b.get("i"), int)):
                 broadcast({"type": "cmd", "cmd": cmd, "i": b.get("i")})
             else:
@@ -790,9 +1249,12 @@ class Handler(SimpleHTTPRequestHandler):
             f = TEXT_FILES.get(b.get("kind", "cues"))
             if f is None:
                 return self.send_json({"error": "unknown kind"}, 400)
-            i, lines = int(b["i"]), [str(x)[:2000] for x in b.get("lines", [])][:30]
+            try:
+                i, lines = int(b.get("i")), [str(x)[:2000] for x in b.get("lines", [])][:30]
+            except (TypeError, ValueError):
+                return self.send_json({"error": "this slide does not exist"}, 400)
             if not 0 <= i < 200:
-                return self.send_json({"error": "no such slide"}, 400)
+                return self.send_json({"error": "this slide does not exist"}, 400)
             with notes_lock:
                 notes = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
                 notes += [[] for _ in range(i + 1 - len(notes))]
@@ -805,8 +1267,15 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({"error": str(e)}, 503)
         if page == "/api/decide":
+            body = self.body()
+            # A slides page from an earlier start of the server must not decide. A page that knows the old start
+            # reloads itself; an older page without the check shows this message. Scripts like dry_run.py send no
+            # boot and no Origin.
+            if (body.get("boot") is not None and body.get("boot") != BOOT) or \
+                    ("boot" not in body and self.headers.get("Origin")):
+                return self.send_json({"error": "This deck page is from an earlier start of the server. Reload the page.", "reload": True}, 409)
             try:
-                return self.send_json(decide(self.body()))
+                return self.send_json(decide(body))
             except Exception as e:
                 return self.send_json({"error": str(e)}, 503)
         self.send_json({"error": "not found"}, 404)
@@ -825,22 +1294,122 @@ def default_input():
             return i
     if inputs:
         return inputs[0][0]
-    raise RuntimeError("no microphone found")
+    raise RuntimeError("no microphone on the laptop")
+
+
+MIC_LIST = {"mics": []}     # the last list read, for when the audio library is busy
 
 
 def mic_list():
     """The microphones on offer, once each, from the same audio system as the default one."""
-    import sounddevice as sd
+    try:
+        import sounddevice as sd
+    except Exception:
+        return {"mics": [], "picked": MIC_PICK["name"]}
+    if not SD_LOCK.acquire(timeout=3):
+        return {"mics": MIC_LIST["mics"], "picked": MIC_PICK["name"]}
     try:
         host = sd.query_devices(default_input())["hostapi"]
+        seen, out = set(), []
+        for i, d in enumerate(sd.query_devices()):
+            # "Microsoft Sound Mapper" is the Windows default again, and "Laptop default" says that already.
+            if d["max_input_channels"] > 0 and d["hostapi"] == host and d["name"] not in seen \
+                    and not d["name"].startswith("Microsoft Sound Mapper"):
+                seen.add(d["name"])
+                out.append({"i": i, "name": d["name"]})
+        MIC_LIST["mics"] = out
     except Exception:
-        return {"mics": [], "picked": MIC_PICK["device"]}
-    seen, out = set(), []
-    for i, d in enumerate(sd.query_devices()):
-        if d["max_input_channels"] > 0 and d["hostapi"] == host and d["name"] not in seen:
-            seen.add(d["name"])
-            out.append({"i": i, "name": d["name"]})
-    return {"mics": out, "picked": MIC_PICK["device"]}
+        MIC_LIST["mics"] = []
+    finally:
+        SD_LOCK.release()
+    return {"mics": MIC_LIST["mics"], "picked": MIC_PICK["name"]}
+
+
+def find_mic(name):
+    """The number of the microphone with this name, in the same audio system as the default one, or None. Call it
+    with SD_LOCK held."""
+    import sounddevice as sd
+    if not name:
+        return None
+    try:
+        host = sd.query_devices(default_input())["hostapi"]
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_input_channels"] > 0 and d["hostapi"] == host and d["name"] == name:
+                return i
+    except Exception:
+        pass
+    return None
+
+
+def mic_count():
+    """How many microphones the system has now, or None when it cannot tell. Windows answers at once and without the
+    audio library, so the listener sees a headset come or go. On other systems the remote's button reads the list."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        return int(ctypes.windll.winmm.waveInGetNumDevs())
+    except Exception:
+        return None
+
+
+CLOSING, CLOSING_LOCK = [], threading.Lock()    # the closes of old microphone streams that still run
+DEFER = {"logged": 0.0}
+
+
+def close_stream(st, wait_s=2.0):
+    """Close a microphone stream in its own thread, and wait for it at most wait_s. The close of a dead Bluetooth
+    headset once held the listener for 56 minutes. Now the listener goes on, and the close ends when it ends."""
+    if st is None:
+        return
+    done = threading.Event()
+
+    def run():
+        try:
+            st.close()
+        except Exception:
+            pass
+        finally:
+            done.set()
+    with CLOSING_LOCK:
+        CLOSING[:] = [e for e in CLOSING if not e.is_set()] + [done]
+    threading.Thread(target=run, daemon=True).start()
+    if not done.wait(wait_s):
+        log("old microphone still closing", waited_s=wait_s)
+
+
+def closing():
+    """True while the close of an old stream still runs."""
+    with CLOSING_LOCK:
+        return any(not e.is_set() for e in CLOSING)
+
+
+def reinit_audio():
+    """Start the audio library again, so it sees the microphones that came or went. While the close of an old stream
+    still runs, it does nothing and returns False: a restart of the library then can crash or hang."""
+    import sounddevice as sd
+    with SD_LOCK:
+        if closing():
+            if time.time() - DEFER["logged"] > 30:
+                DEFER["logged"] = time.time()
+                log("microphone list not read again yet: an old stream still closes")
+            return False
+        try:
+            sd.stop()            # a cue tone that still plays
+        except Exception:
+            pass
+        sd._terminate()
+        sd._initialize()
+    return True
+
+
+def rescan_mics():
+    """Read the microphone list again. Call it only while no microphone stream is open. Returns False when it must
+    wait for an old stream to close; the listener then tries again after the close."""
+    if not reinit_audio():
+        return False
+    log("microphones read again", count=mic_count(), pick=MIC_PICK.get("name"))
+    return True
 
 
 def play_cue(forward):
@@ -851,7 +1420,11 @@ def play_cue(forward):
     t = np.linspace(0, dur, int(sr * dur), endpoint=False)
     f0, f1 = (660, 880) if forward else (880, 660)
     wave_ = 0.15 * np.sin(2 * np.pi * (f0 * t + (f1 - f0) * t * t / (2 * dur))) * np.minimum(1, (dur - t) * 20) * np.minimum(1, t * 50)
-    sd.play(wave_.astype(np.float32), sr)
+    if SD_LOCK.acquire(timeout=1):        # not while the audio library starts again
+        try:
+            sd.play(wave_.astype(np.float32), sr)
+        finally:
+            SD_LOCK.release()
 
 
 def lan_ip():
@@ -902,20 +1475,30 @@ def phone_url():
 
 def main():
     global HTTPS_URL
+    if WAV_FEED and wav_problem(WAV_FEED):
+        sys.exit(wav_problem(WAV_FEED))
+    try:
+        server = QuietServer(("0.0.0.0", PORT), Handler)
+    except OSError:
+        sys.exit(f"Port {PORT} is in use. Maybe a server already uses this port. Stop it, or start this server with "
+                 "--port and a different number.")
     HTTPS_URL = tailscale_https()
     if "--no-mic" not in sys.argv:
         threading.Thread(target=listen, daemon=True).start()
     else:
-        MIC["error"] = "started with --no-mic: arrow keys and the remote only"
-        VOICE["error"] = "The microphone is off (--no-mic)."
+        MIC["error"] = "The server started with --no-mic. Use the arrow keys and the remote."
+        VOICE["error"] = "The microphone is off, because the server started with --no-mic."
     use = DECIDER.get("use", "auto")
     ready = [n for n in ("decisions", "chat") if key_for(DECIDER.get(n, {})) or (n == "chat" and not DECIDER["chat"].get("key_env"))]
-    print(f"slides: http://127.0.0.1:{PORT}", flush=True)
-    print(f"remote on this computer: http://127.0.0.1:{PORT}/remote.html", flush=True)
-    print(f"remote on a phone: {phone_url()}", flush=True)
-    print(f"decision model: {use}; with a key: {', '.join(ready) or 'none, so the voice cannot move the slides yet (see README)'}",
+    print(f"The deck: http://127.0.0.1:{PORT}", flush=True)
+    print(f"The remote on the laptop: http://127.0.0.1:{PORT}/remote.html", flush=True)
+    print(f"The remote on a phone: {phone_url()}", flush=True)
+    print(f"Language model: {use}. Models with a key: "
+          f"{', '.join(ready) or 'none, so the deck cannot follow your voice. Write a key in .env (see the README).'}",
           flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    if WAV_FEED:
+        print(f"Test mode: the server plays {WAV_FEED} in place of the microphone.", flush=True)
+    server.serve_forever()
 
 
 if __name__ == "__main__":

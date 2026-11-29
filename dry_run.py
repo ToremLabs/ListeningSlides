@@ -1,11 +1,12 @@
-"""A dry run of your talk, without talking: your script goes to the deck sentence by sentence, slide by slide.
+"""Test your talk without your voice. This script sends script.json to the server, one sentence at a time.
 
     python server.py --no-mic        in one window
-    python dry_run.py                in another (or: python dry_run.py 2 3 for slides 2 and 3 only)
+    python dry_run.py                in a second window (python dry_run.py 2 3 tests only slides 2 and 3)
 
-For each slide with a script, it shows which points ticked and after which sentence the slide would have moved on
-by itself. A slide that moves on before its last sentence needs a clearer last point; a slide that never moves on
-has a point the script does not say. Each sentence is one call to the decision model, so a run costs a little.
+For each slide with a script, it shows the points that got a tick. It also shows the sentence where the deck goes to
+the next slide. If the deck goes to the next slide before the last sentence, write a clearer last point. If the deck
+never goes to the next slide, your script does not say one of the points. Each sentence is one call to the language
+model, so each run costs a small amount of money.
 """
 import json
 import re
@@ -57,16 +58,16 @@ def main():
             checked += 1
             ok = moved_at == len(sentences)
             good += ok
-            verdict = (f"moves on after sentence {moved_at} of {len(sentences)}"
-                       + ("" if ok else "  <-- early" if moved_at else "  <-- never"))
+            verdict = (f"next slide after sentence {moved_at} of {len(sentences)}"
+                       + ("" if ok else "  <-- too early" if moved_at else "  <-- never"))
         else:
-            verdict = "conversation slide: it waits for you or the room"
+            verdict = "conversation slide: the deck waits for you"
         print(f"{n:02d} {ticks:<6} {verdict}{'  sure jumps: ' + ', '.join(jumps) if jumps else ''}")
         for p, t in zip(points[i] if i < len(points) else [], d["covered"]):
             if not t:
-                print(f"     not ticked: {p}")
+                print(f"     no tick: {p}")
     if checked:
-        print(f"{good} of {checked} talk slides move on exactly at their last sentence")
+        print(f"{good} of {checked} talk slides go to the next slide at their last sentence")
     post("/api/cmd", {"cmd": "resetcover"})
 
 

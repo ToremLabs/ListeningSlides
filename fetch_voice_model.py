@@ -1,11 +1,11 @@
-"""Download the optional voice model, for "Only my voice".
+"""Download the optional voice model for "Only my voice".
 
     python fetch_voice_model.py
 
-The model tells voices apart. It is WeSpeaker's ResNet34 trained on VoxCeleb (about 26 MB), converted to ONNX by the
-sherpa-onnx project. It is not part of this repository: it is downloaded from sherpa-onnx's release page and follows
-its own license (the WeSpeaker VoxCeleb models are shared under CC BY 4.0). The download is checked against the
-checksum of the file this project was tested with. Restart server.py after the download.
+The voice model identifies different voices. It is WeSpeaker ResNet34, trained on VoxCeleb (approximately 26 MB) and
+converted to ONNX by the sherpa-onnx project. This repository does not contain it. This script downloads it from the
+release page of sherpa-onnx, and the model keeps its own license (CC BY 4.0). The script compares the download with
+the checksum of the file that I tested. After the download, restart server.py.
 """
 import hashlib
 import sys
@@ -20,11 +20,11 @@ DEST = Path(__file__).resolve().parent / "models" / "speaker.onnx"
 
 def main():
     if DEST.exists():
-        print(f"Already there: {DEST}")
+        print(f"The voice model is already here: {DEST}")
         return
     DEST.parent.mkdir(exist_ok=True)
     part = DEST.with_suffix(".part")
-    print(f"Downloading the voice model from\n  {URL}")
+    print(f"The script downloads the voice model from\n  {URL}")
     digest = hashlib.sha256()
     with urllib.request.urlopen(URL, timeout=60) as r, open(part, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
@@ -39,10 +39,11 @@ def main():
     print()
     if digest.hexdigest() != SHA256 and "--accept-new" not in sys.argv:
         part.unlink()
-        sys.exit("The downloaded file is not the one this project was tested with, so it was not kept.\n"
-                 "If the model was updated on purpose upstream, run: python fetch_voice_model.py --accept-new")
+        sys.exit("This file is not the file that I tested, so the script deleted it.\n"
+                 "If sherpa-onnx changed the model on purpose, run: python fetch_voice_model.py --accept-new")
     part.replace(DEST)
-    print(f"Saved to {DEST}. Restart server.py, then open the remote's settings and tap Learn my voice.")
+    print(f"The voice model is in {DEST}. Restart server.py. Then open the settings of the remote, "
+          "and tap Learn my voice.")
 
 
 if __name__ == "__main__":

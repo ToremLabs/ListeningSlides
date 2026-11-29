@@ -1,24 +1,24 @@
 [
  [
-  "Hi everyone. Today I'd like to show you something a bit meta. These slides are actually listening to me right now, and they follow what I say. So I'm not going to touch the laptop for the next few minutes."
+  "Hi everyone. Today I want to show you something a bit meta. These slides actually listen to me, and they follow what I say. So I won't touch the laptop for the next few minutes."
  ],
  [
-  "You might have noticed that nothing was pressed just now. I don't have a clicker, and my hands are empty. The slide simply moved because I started talking about it."
+  "Maybe you saw that I didn't press anything just now. I don't have a clicker, and my hands are empty. The slide simply changed because I started to talk about it."
  ],
  [
-  "So how does it work? It's essentially three steps. First it listens: my voice becomes text, right here on this laptop. Then it tries to understand: a language model knows what every slide is about. And then it decides: stay, go to the next one, go back, or jump somewhere else."
+  "So how does it work? It's essentially three steps. First, it listens and changes my voice into text, here on this laptop. Then it tries to understand: a language model knows what every slide is about. And then it decides: stay, go to the next slide, return to an earlier one, or jump to a different one."
  ],
  [
-  "There's one more thing it does. For every slide, I wrote down a few points I want to make. You can see them right here. As I talk, it ticks them off, in my own words, not just the exact ones. And when everything is said, it simply moves on by itself."
+  "It does one more thing. For every slide, I wrote a few points that I want to say. You can see them here. While I talk, it marks each point as said, and I can use my own words. And when I've said everything, it simply goes to the next slide by itself."
  ],
  [
-  "Now it's your turn. Try to break it. Ask it to go somewhere, ask a question, or just say something random. This box shows what it heard and what it decided. Go ahead!"
+  "Now it's your turn: try to break it! Ask it to go to a slide, ask a question, or just say something random. This box shows what it heard and what it decided."
  ],
  [
-  "Okay, let's take some questions. Ask me anything about this deck, and the right slide should come up on its own."
+  "Okay, let's take some questions. Ask me anything about this deck, and it should show the right slide by itself."
  ],
  [
-  "Thank you all for listening, and for trying to break it."
+  "Thank you all for your time. And thank you to everyone who tried to break it!"
  ],
  [
   "Ha, you found the secret slide. It was never in the plan."
