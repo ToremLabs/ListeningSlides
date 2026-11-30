@@ -11,6 +11,7 @@ model, so each run costs a small amount of money.
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -44,16 +45,25 @@ def main():
             continue
         post("/api/cmd", {"cmd": "resetcover"})
         sentences = [s.strip() for p in paras for s in re.split(r"(?<=[.!?…])\s+", p) if s.strip()]
-        transcript, moved_at, d, jumps = "", None, None, []
+        transcript, moved_at, d, jumps, late = "", None, None, [], 0
         for k, s in enumerate(sentences):
             transcript = (transcript + " " + s).strip()
-            d = post("/api/decide", {"current": n, "said": s, "before": "", "transcript": transcript,
-                                     "auto": talking[i], "slides": slides})
+            try:
+                d = post("/api/decide", {"current": n, "said": s, "before": "", "transcript": transcript,
+                                         "auto": talking[i], "slides": slides})
+            except urllib.error.HTTPError as e:
+                if e.code != 503:
+                    raise
+                late += 1      # no answer in time: in a talk, the deck does nothing for this sentence
+                continue
             if d["choice"] != "stay" and int(d["choice"][1:]) != n and d["p"] >= 0.85:
                 jumps.append(f"slide {d['choice'][1:]} at {round(d['p'] * 100)}%")
             if d.get("done_now") and moved_at is None:
                 moved_at = k + 1
-        ticks = "".join("x" if c else "o" for c in d["covered"])
+        if d is None:
+            print(f"{n:02d} no answer in time for any sentence")
+            continue
+        ticks ="".join("x" if c else "o" for c in d["covered"])
         if talking[i]:
             checked += 1
             ok = moved_at == len(sentences)
@@ -62,7 +72,8 @@ def main():
                        + ("" if ok else "  <-- too early" if moved_at else "  <-- never"))
         else:
             verdict = "conversation slide: the deck waits for you"
-        print(f"{n:02d} {ticks:<6} {verdict}{'  sure jumps: ' + ', '.join(jumps) if jumps else ''}")
+        print(f"{n:02d} {ticks:<6} {verdict}{'  sure jumps: ' + ', '.join(jumps) if jumps else ''}"
+              f"{f'  late answers: {late}' if late else ''}")
         for p, t in zip(points[i] if i < len(points) else [], d["covered"]):
             if not t:
                 print(f"     no tick: {p}")

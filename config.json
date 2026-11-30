@@ -7,9 +7,10 @@
     "rest_s": 600,
     "chat": {
       "url": "https://api.openai.com/v1/chat/completions",
-      "model": "gpt-4.1-mini",
+      "model": "gpt-6-sol",
       "key_env": "OPENAI_API_KEY",
-      "timeout_s": 4.0
+      "timeout_s": 4.0,
+      "extra": {"reasoning_effort": "none"}
     },
     "decisions": {
       "url": "https://openrouter.ai/api/alpha/decisions",

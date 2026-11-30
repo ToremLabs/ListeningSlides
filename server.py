@@ -375,6 +375,16 @@ def chat_decide(state, questions):
     return out
 
 
+PLAIN_CHAT = {}     # chat models that refused logprobs once: they get the plain request from then on
+
+
+def plain_body(body):
+    """The same request without logprobs and temperature, and with max_completion_tokens in place of max_tokens."""
+    out = {k: v for k, v in body.items() if k not in ("logprobs", "top_logprobs", "temperature", "max_tokens")}
+    out["max_completion_tokens"] = body["max_tokens"]
+    return out
+
+
 def chat_call(state, questions):
     """One call to the chat model. Returns answers shaped like the typed endpoint's.
 
@@ -408,7 +418,17 @@ def chat_call(state, questions):
             "max_tokens": 12 * len(questions) + 20, "temperature": 0, **b.get("extra", {})}
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
-        choice = post_json(b["url"], body, headers, TIMEOUT_S["chat"])["choices"][0]
+        if PLAIN_CHAT.get(b["model"]):
+            body = plain_body(body)
+        try:
+            choice = post_json(b["url"], body, headers, TIMEOUT_S["chat"])["choices"][0]
+        except HttpStatus as e:
+            if e.code != 400 or PLAIN_CHAT.get(b["model"]):
+                raise
+            # Some newer models refuse logprobs, temperature or max_tokens. Ask once more without them, and remember.
+            choice = post_json(b["url"], plain_body(body), headers, TIMEOUT_S["chat"])["choices"][0]
+            PLAIN_CHAT[b["model"]] = True
+            log("chat model without logprobs", model=b["model"])
     except HttpStatus as e:
         MODEL.update(ok=False, error=f"the chat model answered with error {e.code}", at=time.time())
         raise RuntimeError(f"the chat model answered with error {e.code}")

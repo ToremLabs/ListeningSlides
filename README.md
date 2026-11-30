@@ -69,7 +69,7 @@ cd ListeningSlides
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env`, and write your key in `.env`. By default, the server uses an OpenAI chat model (gpt-4.1-mini). You can use any endpoint that uses the OpenAI chat format, for example a model on your own computer. To use a different endpoint, change `url` and `model` in `config.json`.
+Copy `.env.example` to `.env`, and write your key in `.env`. By default, the server uses an OpenAI chat model (gpt-6-sol). With this model, a 30-minute talk costs less than 1 US dollar. You can use any endpoint that uses the OpenAI chat format, for example a model on your own computer. To use a different endpoint, change `url` and `model` in `config.json`.
 
 Start the server:
 
@@ -106,7 +106,7 @@ In the settings of the remote, select your microphone. "Laptop default" is the m
 
 You can also edit the points and the script on the remote when you rehearse.
 
-**Test your deck without your voice.** Start the server with `python server.py --no-mic`. Then run `python dry_run.py` in a second window. It sends the text of `script.json` to the server, one sentence at a time. It shows which points got a tick, and the sentence where each slide changes. If a slide changes too early, write its last point closer to your real closing line.
+**Test your deck without your voice.** Start the server with `python server.py --no-mic`. Then run `python dry_run.py` in a second window. It sends the text of `script.json` to the server, one sentence at a time. It shows which points got a tick, and the sentence where each slide changes. If a slide changes too early, write its last point closer to your real closing line. If the language model does not answer in time, the script shows the number of late answers.
 
 **Test your deck with sound.** Record your talk as a WAV file (16 kHz, mono, 16-bit). Start the server with `python server.py --wav talk.wav`, open the deck, and press V. The server then uses the file in place of the microphone, in real time.
 
@@ -118,7 +118,7 @@ All the settings are in `config.json`.
 |---|---|
 | `port` | The port of the server. The default is 8090. |
 | `decider.use` | `auto`, `chat` or `decisions`. See "Which language model" below. |
-| `decider.chat` | The chat model: an endpoint in the OpenAI chat format, with `url`, `model` and `key_env` (the name of the key in `.env`). |
+| `decider.chat` | The chat model: an endpoint in the OpenAI chat format, with `url`, `model` and `key_env` (the name of the key in `.env`). `extra` adds settings to each request: `reasoning_effort: none` makes the model answer at once. If your endpoint does not know this setting, remove it. |
 | `decider.decisions` | The typed decision model, with a maximum cost for each run (`budget_usd`). |
 | `timeout_s` | In `decider.chat` and `decider.decisions`: the longest time that the server waits for that model. |
 | `decider.hedge_s` | If the typed decision model does not answer in this time, the server also asks the chat model. The server uses the first good answer. |
@@ -130,9 +130,11 @@ All the settings are in `config.json`.
 | `allow_one_missing` | The rule for one missing point, from "How it works". It is on by default. |
 | `sure`, `fair` | How sure the language model must be before the deck changes the slide. You can also change these values on the remote. |
 
-**Which language model.** I tested two models on the example deck. With both models, the deck marked all the points and changed each of the four talk slides at the correct sentence. I also tested 14 difficult sentences: questions from the room, "let me go back", random noise, and short mentions of an earlier slide. The typed decision model on OpenRouter (typesafe/jev-1.14) was correct 13 times, and gpt-4.1-mini was correct 11 times. With the chat model, the deck sometimes returns to an earlier slide when you only mention that slide.
+**Which language model.** On 29 November 2026, I changed the default chat model from gpt-4.1-mini to gpt-6-sol, because OpenAI stops gpt-4.1-mini on 14 January 2027. I tested three chat models on the example deck. With each model, the deck marked all the points and changed each of the four talk slides at the correct sentence. Then I tested 12 difficult sentences: questions from the room, "show me the first slide again", random noise, and short mentions of an earlier slide. I ran these tests through OpenRouter, which sends the requests to OpenAI.
 
-With `auto`, the server uses the typed decision model if its key is in `.env`. If that key is not there, or if the typed decision model fails, the server uses the chat model.
+In this test, gpt-6-sol was correct 12 times, gpt-4.1-mini was correct 10 times, and gpt-6-luna was correct 8 times. OpenAI recommends gpt-6-luna as the replacement, and it costs 20 times less than gpt-6-sol. But in my test, gpt-6-luna stayed on the current slide for three questions from the room. In all my tests, gpt-6-sol did not answer in time for 2 of approximately 80 sentences. For those 2 sentences, the deck did nothing. To use gpt-6-luna, change `model` in `config.json`.
+
+On a different set of 14 difficult sentences, the typed decision model on OpenRouter (typesafe/jev-1.14) was correct 13 times. With `auto`, the server uses the typed decision model if its key is in `.env`. If that key is not there, or if the typed decision model fails, the server uses the chat model.
 
 ## Only my voice (optional)
 
