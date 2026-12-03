@@ -402,8 +402,11 @@ async function tickOnce() {
   // A hidden slides page reports only about once a minute, so it counts as open for 75 s.
   const p = s.presenter, alive = s.deck_age != null && (s.deck_age < 6 || (p.hidden && s.deck_age < 75));
   const hidden = alive && p.hidden;
-  dot($("hDeck"), !alive ? "bad" : hidden ? "warn" : "ok");
-  $("tDeck").textContent = !alive ? "not open" : hidden ? "hidden" : p.label.replace("Slide ", "");
+  // With the PowerPoint link, PowerPoint shows the slides and the deck page works behind it, so hidden is normal.
+  const show = s.show;
+  dot($("hDeck"), !alive ? "bad" : show ? (show.ok ? "ok" : "warn") : hidden ? "warn" : "ok");
+  $("tDeck").textContent = !alive ? "not open" : show ? (show.ok ? "PowerPoint " + p.label.replace("Slide ", "") : "no show")
+    : hidden ? "hidden" : p.label.replace("Slide ", "");
   $("sheet").textContent = alive ? p.label : "The deck is not open";
   $("title").textContent = p.titles[p.cur] || "Open the deck on the laptop";
   const v = $("voice"); v.classList.toggle("on", !!p.voice);
@@ -447,7 +450,8 @@ async function tickOnce() {
   $("dMic").textContent = m.error ? m.error : m.ready ? `${m.device} · level ${m.level_db} dB${changed ? ". " + changed : ""}` : "Not ready yet. The server loads the speech-to-text model.";
   // What the speaker must know at once: the screen may not change, or another microphone listens now.
   const notes = [];
-  if (hidden) notes.push("The deck window is behind another window or minimised, so the screen can show an old slide. Click the deck window.");
+  if (hidden && !show) notes.push("The deck window is behind another window or minimised, so the screen can show an old slide. Click the deck window.");
+  if (show && show.note) notes.push(show.note);
   if (m.ready && m.fallback) notes.push(`The server changed the microphone to ${m.device}, because ${m.fallback.from} ${m.fallback.why}.`);
   if ($("notice").textContent !== notes.join("\n")) $("notice").textContent = notes.join("\n");
   $("dAsr").textContent = m.asr_ms != null ? `${m.engine}, last sentence in ${m.asr_ms} ms, ${ago(m.heard_age)}` : "no sentence yet";

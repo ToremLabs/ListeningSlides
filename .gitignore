@@ -7,3 +7,5 @@ voice.json
 models/
 logs/
 __pycache__/
+browser-profile/
+decks/

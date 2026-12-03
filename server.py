@@ -4,6 +4,8 @@
     python server.py                   then open http://127.0.0.1:8090, press F for full screen and V to listen
     python server.py --no-mic          use only the arrow keys and the remote
     python server.py --wav talk.wav    a test: the server plays a 16 kHz mono WAV file in place of the microphone
+    python server.py --deck decks/my-talk    show a deck that import_deck.py made from your PDF or PowerPoint file
+    python server.py --deck decks/my-talk --powerpoint    present in PowerPoint itself (Windows); the deck follows it
 
 You can open the remote (/remote.html) on the laptop or on a phone. The phone link contains a key that the server
 makes at the first start, so other people on the network cannot control your slides.
@@ -57,6 +59,15 @@ BOOT = secrets.token_hex(4)
 # Test mode: python server.py --wav FILE plays a 16 kHz mono WAV file into the listener in real time, in place of the
 # microphone, then silence. The whole chain runs (phrases, decisions, moves) with nobody talking.
 WAV_FEED = sys.argv[sys.argv.index("--wav") + 1] if "--wav" in sys.argv[:-1] else None
+# The deck: the example deck in this folder, or a folder that import_deck.py made. A deck folder holds slides.html,
+# points.json, script.json and media/. The remote, the keys, the voice and the logs stay in this folder.
+DECK = Path(sys.argv[sys.argv.index("--deck") + 1]).resolve() if "--deck" in sys.argv[:-1] else HERE
+# --powerpoint: present in PowerPoint and let the deck follow. A path after it names the .pptx; without one, the deck
+# folder's deck.json names it.
+POWERPOINT = None
+if "--powerpoint" in sys.argv:
+    _next = sys.argv[sys.argv.index("--powerpoint") + 1] if sys.argv.index("--powerpoint") + 1 < len(sys.argv) else ""
+    POWERPOINT = _next if _next and not _next.startswith("--") else "yes"
 
 
 def load_env():
@@ -104,8 +115,8 @@ KEY_FILE = HERE / "remote-key.txt"
 if not KEY_FILE.exists():
     KEY_FILE.write_text(secrets.token_urlsafe(9), encoding="utf-8")
 REMOTE_KEY = KEY_FILE.read_text(encoding="utf-8").strip()
-POINTS_FILE = HERE / "points.json"
-SCRIPT_FILE = HERE / "script.json"
+POINTS_FILE = DECK / "points.json"
+SCRIPT_FILE = DECK / "script.json"
 TEXT_FILES = {"cues": POINTS_FILE, "script": SCRIPT_FILE}
 notes_lock = threading.Lock()
 deck_lock = threading.Lock()
@@ -118,8 +129,9 @@ MIC = {"error": None, "ready": False, "device": None, "engine": None, "level_db"
 REMOTE_PATHS = ("/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/manifest.webmanifest", "/sw.js",
                 "/api/state", "/api/cmd", "/api/notes", "/api/mics")
 # The files this server shows. Nothing else in the folder is served: not the keys, the logs or the voiceprint.
-STATIC = ("/slides.html", "/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/manifest.webmanifest", "/sw.js")
-MEDIA = (HERE / "media").resolve()
+STATIC = ("/slides.html", "/deck.js", "/remote.html", "/remote-icon.png", "/remote-icon-512.png", "/manifest.webmanifest",
+          "/sw.js")
+MEDIA = (DECK / "media").resolve()
 # Which microphone to listen to: None is the default one; the remote can pick another, like a Bluetooth headset.
 # The pick is kept by its name, because the numbers of the microphones change when the list is read again. The list
 # is read again when a microphone comes or goes, or when the remote asks.
@@ -1089,6 +1101,7 @@ class Handler(SimpleHTTPRequestHandler):
             script = json.loads(SCRIPT_FILE.read_text(encoding="utf-8")) if SCRIPT_FILE.exists() else []
         d = DECIDER.get("decisions", {})
         s = {"presenter": PRESENTER, "settings": SETTINGS, "notes": notes, "script": script, "cover": COVER, "voice": VOICE,
+             "show": SHOW if SHOW["tool"] else None,
              "now": now,
              "deck_age": round(now - PRESENTER["deck_seen"], 1) if PRESENTER["deck_seen"] else None,
              "mic": {**MIC, "heard_age": round(now - MIC["heard_at"], 1) if MIC["heard_at"] else None,
@@ -1157,7 +1170,9 @@ class Handler(SimpleHTTPRequestHandler):
             page = "/slides.html"
             self.path = page + ("?" + query if query else "")
         # Only the slide pages, the remote and the files inside media/ are served. The check runs on the path as the
-        # file system will read it, so an encoded "../" cannot reach the rest of the folder.
+        # file system will read it, so an encoded "../" cannot reach the rest of the folder. The deck page and its
+        # media come from the deck folder; the shared files come from this folder.
+        self.directory = str(DECK) if page == "/slides.html" or page.startswith("/media/") else str(HERE)
         if urllib.parse.unquote(page) in STATIC:
             return super().do_GET()
         if page.startswith("/media/"):
@@ -1493,6 +1508,131 @@ def phone_url():
     return HTTPS_URL or f"http://{tailscale_ip() or lan_ip()}:{PORT}/remote.html?key={REMOTE_KEY}"
 
 
+# ---- Present in PowerPoint (Windows) ---------------------------------------------------------------------------------
+# python server.py --deck decks/my-talk --powerpoint: you present in PowerPoint itself, with its animations, videos and
+# presenter view. The deck page stays the brain: it hears, decides and moves, and this link moves PowerPoint to the
+# same slide. When you press a key or a clicker in PowerPoint, the link moves the deck page to PowerPoint's slide.
+# PowerPoint has no add-in interface for a running slide show, so the link uses PowerPoint's automation interface
+# (COM), which works only on Windows. It does not need PowerPoint to be the window in front.
+SHOW = {"tool": None, "ok": False, "note": "", "slide": None}
+
+
+def powerpoint_link(path, pptx_slides):
+    """One thread owns all calls to PowerPoint. Every 0.3 s it reads the slide of the running show. A change of slide
+    in the deck page moves PowerPoint; a change in PowerPoint that the link did not make moves the deck page."""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    name = Path(path).name.lower() if path else None
+    to_ppt = (lambda i: pptx_slides[i] if pptx_slides and 0 <= i < len(pptx_slides) else i + 1)
+    to_deck = {n: i for i, n in enumerate(pptx_slides)} if pptx_slides else None
+    app, view = None, None
+    last_show, last_brain, running, waiting, voice_at = None, None, False, None, None
+
+    def stopped(note):
+        nonlocal running, last_show, voice_at
+        SHOW.update(ok=False, note=note, slide=None)
+        if running:
+            running, last_show, voice_at = False, None, None
+            log("powerpoint show ended")
+            broadcast({"type": "cmd", "cmd": "voiceoff"})
+
+    while True:
+        time.sleep(0.3)
+        try:
+            if app is None:
+                app = win32com.client.GetActiveObject("PowerPoint.Application")
+            shows = [app.SlideShowWindows(k) for k in range(1, app.SlideShowWindows.Count + 1)]
+            mine = [w for w in shows if name and w.Presentation.Name.lower() == name] or (shows if len(shows) == 1 else [])
+            view = mine[0].View if mine else None
+            shown_file = mine[0].Presentation.Name if mine else ""
+        except Exception:
+            # PowerPoint is closed, or it closes a show at this moment. The next round looks again.
+            app = None
+            stopped("PowerPoint is not open. Open your file in PowerPoint, and start the slide show.")
+            continue
+        if view is None:
+            stopped("Start the slide show in PowerPoint (F5)." if len(shows) < 2 else
+                    f"More than one slide show runs, and none of them is {Path(path).name}.")
+            continue
+        try:
+            pos = view.Slide.SlideIndex           # the slide number in the file; hidden slides count
+        except Exception:
+            pos = None                            # the black screen at the end of the show
+        if not running:
+            running, last_brain, voice_at = True, None, 0.0
+            log("powerpoint show started", file=shown_file)
+        # The voice turns on when the show starts. The deck page may connect later, so the link asks again every 2 s
+        # until the page reports the voice on once. After that, a speaker who turns the voice off keeps it off.
+        if voice_at is not None:
+            if PRESENTER.get("voice"):
+                voice_at = None
+            elif time.time() - voice_at >= 2:
+                broadcast({"type": "cmd", "cmd": "voiceon"})
+                voice_at = time.time()
+        SHOW.update(ok=True, slide=pos, note="" if pos else "The slide show is at its end screen.")
+        brain = PRESENTER.get("cur")
+        # PowerPoint moved, and the link did not do it: a key, a clicker or a mouse click. The deck page follows.
+        if pos != last_show:
+            last_show = pos
+            i = (to_deck.get(pos) if to_deck else pos - 1) if pos else None
+            if i is not None and i != brain:
+                log("powerpoint moved the deck", to=i + 1)
+                broadcast({"type": "cmd", "cmd": "go", "i": i})
+                waiting = (i, time.time() + 3)
+                continue
+        # Until the deck page reports the slide that PowerPoint asked for, its older slide must not move PowerPoint
+        # back. If the page does not follow in 3 s (it is closed), PowerPoint stays where the speaker put it.
+        if waiting:
+            if brain != waiting[0] and time.time() < waiting[1]:
+                continue
+            waiting, last_brain = None, brain
+        # The deck page moved (the voice, the remote or its keys). PowerPoint follows.
+        if brain is not None and brain != last_brain:
+            last_brain = brain
+            target = to_ppt(brain)
+            if target != pos:
+                try:
+                    view.GotoSlide(target)
+                    last_show = target
+                except Exception as e:
+                    log("powerpoint did not move", to=target, why=str(e)[:120])
+
+
+def open_brain_window():
+    """In PowerPoint mode, the deck page opens in its own small browser window. The switches keep its timers on time
+    when PowerPoint covers it; a normal browser slows the timers of a hidden page."""
+    for exe in (shutil.which("msedge"), shutil.which("chrome"),
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe"):
+        if exe and Path(exe).exists():
+            subprocess.Popen([exe, f"--app=http://127.0.0.1:{PORT}/", f"--user-data-dir={HERE / 'browser-profile'}",
+                              "--no-first-run", "--window-size=960,600", "--disable-background-timer-throttling",
+                              "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"])
+            return True
+    return False
+
+
+def start_powerpoint_link():
+    if os.name != "nt":
+        sys.exit("--powerpoint works only on Windows. On another computer, present the deck in the browser.")
+    try:
+        import win32com.client  # noqa: F401
+    except ImportError:
+        sys.exit("--powerpoint needs pywin32. Run: pip install pywin32")
+    made = json.loads((DECK / "deck.json").read_text(encoding="utf-8")) if (DECK / "deck.json").exists() else {}
+    path = POWERPOINT if POWERPOINT and POWERPOINT.lower().endswith(".pptx") else (made.get("made_from") or {}).get("pptx")
+    SHOW["tool"] = "PowerPoint"
+    threading.Thread(target=powerpoint_link, args=(path, made.get("pptx_slides")), daemon=True).start()
+    print(f"PowerPoint: start the slide show of {Path(path).name if path else 'your file'}. The deck follows it, and "
+          "the voice control starts with the show.", flush=True)
+    if open_brain_window():
+        print("The deck page opened in its own window. Keep it open: it hears and decides.", flush=True)
+    else:
+        print(f"Open http://127.0.0.1:{PORT} in a browser, and keep it open: it hears and decides.", flush=True)
+
+
 def main():
     global HTTPS_URL
     if WAV_FEED and wav_problem(WAV_FEED):
@@ -1510,7 +1650,9 @@ def main():
         VOICE["error"] = "The microphone is off, because the server started with --no-mic."
     use = DECIDER.get("use", "auto")
     ready = [n for n in ("decisions", "chat") if key_for(DECIDER.get(n, {})) or (n == "chat" and not DECIDER["chat"].get("key_env"))]
-    print(f"The deck: http://127.0.0.1:{PORT}", flush=True)
+    if not (DECK / "slides.html").exists():
+        sys.exit(f"The deck folder {DECK} has no slides.html. Make a deck with import_deck.py first.")
+    print(f"The deck: http://127.0.0.1:{PORT}" + (f" (from {DECK})" if DECK != HERE else ""), flush=True)
     print(f"The remote on the laptop: http://127.0.0.1:{PORT}/remote.html", flush=True)
     print(f"The remote on a phone: {phone_url()}", flush=True)
     print(f"Language model: {use}. Models with a key: "
@@ -1518,6 +1660,8 @@ def main():
           flush=True)
     if WAV_FEED:
         print(f"Test mode: the server plays {WAV_FEED} in place of the microphone.", flush=True)
+    if POWERPOINT:
+        start_powerpoint_link()
     server.serve_forever()
 
 

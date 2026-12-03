@@ -19,6 +19,7 @@ I made the first version in one day at a hack session, because I simply wanted t
 - On the questions slide, if you talk about one of your slides, the deck shows that slide.
 - The remote on your phone shows your points, your script, and the buttons for the next and the previous slide.
 - The arrow keys always work, so you can give your talk without the voice control.
+- You can use your slides from PowerPoint, Google Slides, Keynote or Canva. On Windows, you can also present in PowerPoint itself.
 - If you want, the server can learn your voice and ignore other voices.
 
 <img src="docs/remote.png" width="300" alt="The phone remote on slide 4. Two of the three points have a tick. The third point does not have a tick yet.">
@@ -95,7 +96,61 @@ In the settings of the remote, select your microphone. "Laptop default" is the m
 - If your microphone sends no sound for 15 seconds, the server changes to the default microphone, and the remote shows the reason. On Windows, if you connect your microphone again, the server uses it again.
 - A wired microphone is safer than a Bluetooth headset, because a Bluetooth headset can stop without a warning.
 
-## Make your own deck
+## Use your slides from PowerPoint, Google Slides, Keynote or Canva
+
+Save your slides as a PDF. If you can, also save them as a PowerPoint file (.pptx), because the .pptx contains your speaker notes. Then make a deck from them:
+
+```
+python import_deck.py my-talk.pdf my-talk.pptx
+python server.py --deck decks/my-talk
+```
+
+| Tool | Save the PDF | Save the .pptx |
+|---|---|---|
+| PowerPoint | File > Save a Copy > PDF | Use your file |
+| Google Slides | File > Download > PDF document | File > Download > Microsoft PowerPoint |
+| Keynote | File > Export To > PDF | File > Export To > PowerPoint |
+| Canva | Share > Download > PDF Standard | Share > Download > PowerPoint |
+
+On Windows with PowerPoint, the .pptx alone is enough, because PowerPoint makes the PDF.
+
+The import makes the folder `decks/my-talk`:
+
+- Each slide becomes a picture. The deck shows the pictures, so animations and videos do not play.
+- The language model writes one topic for each slide, from the slide text and your speaker notes.
+- If the speaker notes of a slide contain a list, the list becomes the points of the slide. If not, the language model writes 2 to 4 points. Read the points in `points.json` or on the remote, and write them in your own words.
+- The rest of your speaker notes becomes the script, and the remote shows it.
+- A slide with "Questions" or "Thank you" becomes a conversation slide (see below).
+- The deck does not contain the hidden slides of the .pptx.
+- If you import again, the import keeps your `points.json`. To get new points, delete the file.
+
+The import sends the text of your slides and notes to the language model one time. If you add `--offline`, the import sends nothing. Then the topics come only from the slide text, and the points come only from the lists in your notes.
+
+I tested the import with PDF and .pptx files from PowerPoint, Google Slides and Canva. I did not test files from Keynote, because I do not have a Mac.
+
+## Present in PowerPoint (Windows)
+
+If you want to present in PowerPoint itself, with its animations, videos and presenter view, use the PowerPoint link:
+
+```
+python import_deck.py my-talk.pptx
+python server.py --deck decks/my-talk --powerpoint
+```
+
+Then open `my-talk.pptx` in PowerPoint, and start the slide show.
+
+- The server opens the deck page in a small window. Keep this window open, because it listens and decides. PowerPoint shows the slides.
+- When the slide show starts, the voice control starts. When the slide show ends, the voice control stops.
+- When the deck changes the slide, PowerPoint shows the same slide.
+- When you press a key or a clicker in PowerPoint, the deck shows the slide of PowerPoint.
+- PowerPoint does not have to be the window in front.
+- Close all other browser tabs of the deck before your talk. If two deck pages are open, the deck follows the page that changed last, and PowerPoint follows the deck.
+
+The link goes directly to a slide. Click animations on that slide wait for your clicker, as usual. The link works only on Windows, because it uses the automation interface of PowerPoint (COM).
+
+Google Slides, Keynote and Canva do not have an interface that another program can use to change the slide of a running show. A program can only send key presses to their window. If a different window is in front, the key presses go to that window, for example into a chat. Thus, for these tools, use the import.
+
+## Make your own deck in HTML
 
 - `slides.html`: each `<section class="slide">` is one slide. Its `data-topic` says in one sentence what the slide is about. The language model reads this sentence, so write it as you would explain the slide to a person.
 - `points.json`: for each slide, a short list of the points that you want to say. The last point is the closing line of the slide.
@@ -165,6 +220,7 @@ The voice check is not perfect. In a real room, the score of another voice can b
 - I tested it only in English. For a different language, use a multilingual speech-to-text model (`small`, not `small.en`) and the correct `language` code.
 - A noisy room or a microphone far from you makes the results worse. A wired clip-on microphone gives the best results.
 - Only on Windows, the server finds a new microphone by itself.
+- The PowerPoint link works only on Windows. A deck from the import shows pictures, so animations and videos do not play.
 - Each decision takes 0.3 to 1 second, so the slide changes a short time after the end of your sentence.
 - It is a prototype, so some parts are not finished.
 

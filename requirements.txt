@@ -3,3 +3,6 @@ sounddevice>=0.5
 faster-whisper>=1.2
 qrcode[pil]>=8.0
 sherpa-onnx>=1.12
+pymupdf>=1.24
+python-pptx>=1.0
+pywin32>=306; sys_platform == "win32"

@@ -2,6 +2,7 @@
 
     python server.py --no-mic        in one window
     python dry_run.py                in a second window (python dry_run.py 2 3 tests only slides 2 and 3)
+    python dry_run.py --deck decks/my-talk    the same for a deck that import_deck.py made
 
 For each slide with a script, it shows the points that got a tick. It also shows the sentence where the deck goes to
 the next slide. If the deck goes to the next slide before the last sentence, write a clearer last point. If the deck
@@ -19,16 +20,17 @@ HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
 PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv[:-1] else int(CONFIG.get("port", 8090))
 URL = f"http://127.0.0.1:{PORT}"
+DECK = Path(sys.argv[sys.argv.index("--deck") + 1]).resolve() if "--deck" in sys.argv[:-1] else HERE
 
-deck = (HERE / "slides.html").read_text(encoding="utf-8")
+deck = (DECK / "slides.html").read_text(encoding="utf-8")
 deck = re.sub(r"/\*.*?\*/|<!--.*?-->", "", deck, flags=re.S)       # comments may mention <section> too
 sections = re.findall(r'<section\s+class="slide[^"]*"([^>]*data-topic="[^"]*"[^>]*)>', deck)
 topics = [re.search(r'data-topic="([^"]*)"', s).group(1) for s in sections]
 talking = ['data-auto="no"' not in s for s in sections]
 slides = {"stay": "Keep the current slide."}
 slides.update({f"s{i + 1}": t for i, t in enumerate(topics)})
-script = json.loads((HERE / "script.json").read_text(encoding="utf-8"))
-points = json.loads((HERE / "points.json").read_text(encoding="utf-8"))
+script = json.loads((DECK / "script.json").read_text(encoding="utf-8"))
+points = json.loads((DECK / "points.json").read_text(encoding="utf-8"))
 
 
 def post(path, body):
