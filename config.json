@@ -17,7 +17,8 @@
       "model": "typesafe/jev-1.14",
       "key_env": "OPENROUTER_API_KEY",
       "timeout_s": 2.5,
-      "budget_usd": 0.5
+      "budget_usd": 0.5,
+      "provider": {"zdr": true}
     }
   },
   "speech": {

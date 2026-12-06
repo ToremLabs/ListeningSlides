@@ -345,9 +345,12 @@ def typed_decide(state, questions):
     key = key_for(d)
     if not key:
         raise RuntimeError(f"the typed decision model has no key: write {d.get('key_env')} in .env")
+    body = {"model": d["model"], "state": [x for x in state if x], "questions": questions, "user": "listening-slides"}
+    if d.get("provider"):
+        # The routing rules of OpenRouter. {"zdr": true} sends the call only to routes with zero data retention.
+        body["provider"] = d["provider"]
     try:
-        answer = post_json(d["url"], {"model": d["model"], "state": [x for x in state if x], "questions": questions,
-                                      "user": "listening-slides"},
+        answer = post_json(d["url"], body,
                            {"Authorization": f"Bearer {key}", "X-Title": "Listening Slides"}, TIMEOUT_S["decisions"])
     except HttpStatus as e:
         MODEL.update(ok=False, error=f"the typed decision model answered with error {e.code}", at=time.time())

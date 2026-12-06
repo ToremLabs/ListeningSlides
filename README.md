@@ -231,7 +231,7 @@ All the settings are in `config.json`.
 | `port` | The port of the server. The default is 8090. |
 | `decider.use` | `auto`, `chat` or `decisions`. See "Which language model" below. |
 | `decider.chat` | The chat model: an endpoint in the OpenAI chat format, with `url`, `model` and `key_env` (the name of the key in `.env`). `extra` adds settings to each request: `reasoning_effort: none` makes the model answer at once. If your endpoint does not know this setting, remove it. |
-| `decider.decisions` | The typed decision model, with a maximum cost for each run (`budget_usd`). |
+| `decider.decisions` | The typed decision model, with a maximum cost for each run (`budget_usd`). `provider` holds the routing rules of OpenRouter. With the default `{"zdr": true}`, OpenRouter sends each request only to a route that keeps no data. If no such route is available, the request fails, and the server uses the chat model. |
 | `timeout_s` | In `decider.chat` and `decider.decisions`: the longest time that the server waits for that model. |
 | `decider.hedge_s` | If the typed decision model does not answer in this time, the server also asks the chat model. The server uses the first good answer. |
 | `decider.budget_s` | The longest time for one decision. The default is 3 seconds. After this time, the sentence gets no decision. If your model is slow, make this time longer. |
