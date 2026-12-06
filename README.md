@@ -1,8 +1,8 @@
 # Listening Slides
 
-Listening Slides is a slide deck that follows your voice. When you have said all the points of a slide, the deck goes to the next slide. You do not need a clicker.
+Listening Slides is a slide deck that follows your talk. When you have covered the points of a slide, it advances to the next one. You present without a clicker, in your own words.
 
-I'm Adel Alouani, and I made this as a working prototype. I share it as it is.
+Adel Alouani made Listening Slides as a working prototype. We share it as it is.
 
 <!-- repo-only -->
 Listening Slides is a product of [Torem Labs Inc.](https://toremlabs.com) Its website is [slides.toremlabs.com](https://slides.toremlabs.com). There, you find the [features](https://slides.toremlabs.com/features.html) and a [guide to get started](https://slides.toremlabs.com/get-started.html).
@@ -11,15 +11,15 @@ Listening Slides is a product of [Torem Labs Inc.](https://toremlabs.com) Its we
 
 ![Slides 1, 3, 4 and 6 of the example deck. On slide 4, two of the three points have a tick.](docs/slides.png)
 
-## Why I share it
+## Why we share it
 
-I made the first version in one day at a hack session, because I simply wanted to know if the idea works. Some people at the session asked to try it, so I share it here. You can use it and change it as you like.
+We made the first version in one day at a hack session, because we simply wanted to know if the idea works. Some people at the session asked to try it, so we share it here. You can use it and change it as you like.
 
 ## What it does
 
 - The server listens to the microphone of your laptop, and it changes your speech into text on the laptop.
 - For each slide, you write the points that you want to say. When you say a point in your own words, the deck marks it with a tick.
-- When you have said all the points of a slide, the deck goes to the next slide.
+- When you have covered the points of a slide, the deck advances to the next one.
 - If you talk about an earlier slide, the deck shows that slide. When you talk about your current slide again, the deck returns to it.
 - On the questions slide, if you talk about one of your slides, the deck shows that slide.
 - The remote on your phone shows your points, your script, and the buttons for the next and the previous slide.
@@ -43,22 +43,22 @@ For each sentence that you say, the server does three steps.
 
 The server reads how sure the language model is from the probabilities of the tokens in its answer. It does not ask the language model for a percentage, because that number is not a real measurement.
 
-I added one rule for the timing. The last point of each slide is its closing line, and only your most recent sentence can mark this point. I tested a real 13-slide talk without this rule, with text and no voice. Seven slides changed too early, because an earlier sentence had the same meaning as the closing line. With the rule, no slide changed too early.
+We added one rule for the timing. The last point of each slide is its closing line, and only your most recent sentence can mark this point. We tested a real 13-slide talk without this rule, with text and no voice. Seven slides changed too early, because an earlier sentence had the same meaning as the closing line. With the rule, no slide changed too early.
 
-I also skip a point sometimes, or I say it in very different words. So if you said the closing line and only one other point is missing, the deck also goes to the next slide. This applies only to a slide with three points or more.
+Speakers also skip a point sometimes, or they say it in very different words. So if you said the closing line and only one other point is missing, the deck also goes to the next slide. This applies only to a slide with three points or more.
 
 ## The first real talk
 
-On 28 November 2026, I gave a 34-minute talk at a meetup with Listening Slides. That talk also used some parts that I do not share here, for example a 3D printer.
+On 28 November 2026, Adel Alouani gave a 34-minute talk at a meetup with Listening Slides. That talk also used some parts that we do not share here, for example a 3D printer.
 
-- My voice changed 9 of the 12 slides, and I changed the other 3 by hand.
+- The voice of the presenter changed 9 of the 12 slides, and the presenter changed the other 3 by hand.
 - The typed decision model answered 392 times with no error, and the median time for one decision was 0.34 seconds.
 - The speech-to-text model needed a median time of 0.18 seconds for each sentence.
 
-I learned two things that day, and I changed the code after the talk.
+We learned two things that day, and we changed the code after the talk.
 
-- **Bluetooth.** Before the talk, my Bluetooth headset disconnected, and the server waited for it. Later, the headset sent no sound, but Windows still showed it. Voice control stopped for approximately 75 minutes in total, and I gave the talk with the laptop microphone. The long wait was a mistake in my code. Now the server does not wait for a lost microphone. If the microphone sends no sound for 15 seconds, the server changes to the default microphone of the laptop.
-- **Questions from the room.** The laptop microphone heard only me, and it did not hear the questions from the room. On the questions slide, the deck followed my answers. If you want the deck to follow the questions, repeat each question into your microphone.
+- **Bluetooth.** Before the talk, the Bluetooth headset disconnected, and the server waited for it. Later, the headset sent no sound, but Windows still showed it. Voice control stopped for approximately 75 minutes in total, and the talk continued with the laptop microphone. The long wait was a mistake in our code. Now the server does not wait for a lost microphone. If the microphone sends no sound for 15 seconds, the server changes to the default microphone of the laptop.
+- **Questions from the room.** The laptop microphone heard only the presenter, and it did not hear the questions from the room. On the questions slide, the deck followed the answers of the presenter. If you want the deck to follow the questions, repeat each question into your microphone.
 
 ## Install
 
@@ -91,7 +91,7 @@ At the first start, the server downloads the speech-to-text model. This can take
 
 Open the remote on the laptop (N). Open its settings (the gear icon), and scan the QR code with your phone. The phone must be on the same Wi-Fi as the laptop. The link contains a key, so other people on the network cannot change your slides.
 
-Many cafe and event networks isolate each device, and then the phone cannot connect to the laptop. I use Tailscale for this problem. If Tailscale is on the laptop, the QR code contains the Tailscale address. If you also run `tailscale serve --bg --https=8443 http://127.0.0.1:8090`, the QR code contains a private https address. Then you can install the remote on the phone as an app.
+Many cafe and event networks isolate each device, and then the phone cannot connect to the laptop. We use Tailscale for this problem. If Tailscale is on the laptop, the QR code contains the Tailscale address. If you also run `tailscale serve --bg --https=8443 http://127.0.0.1:8090`, the QR code contains a private https address. Then you can install the remote on the phone as an app.
 
 ## Microphones
 
@@ -131,7 +131,7 @@ The import makes the folder `decks/my-talk`:
 
 The import sends the text of your slides and notes to the language model one time. If you add `--offline`, the import sends nothing. Then the topics come only from the slide text, and the points come only from the lists in your notes.
 
-I tested the import with PDF and .pptx files from PowerPoint, Google Slides and Canva. I did not test files from Keynote, because I do not have a Mac.
+We tested the import with PDF and .pptx files from PowerPoint, Google Slides and Canva. We did not test files from Keynote, because we did not have a Mac for the test.
 
 ## Present in PowerPoint (Windows)
 
@@ -242,9 +242,9 @@ All the settings are in `config.json`.
 | `allow_one_missing` | The rule for one missing point, from "How it works". It is on by default. |
 | `sure`, `fair` | How sure the language model must be before the deck changes the slide. You can also change these values on the remote. |
 
-**Which language model.** On 29 November 2026, I changed the default chat model from gpt-4.1-mini to gpt-6-sol, because OpenAI stops gpt-4.1-mini on 14 January 2027. I tested three chat models on the example deck. With each model, the deck marked all the points and changed each of the four talk slides at the correct sentence. Then I tested 12 difficult sentences: questions from the room, "show me the first slide again", random noise, and short mentions of an earlier slide. I ran these tests through OpenRouter, which sends the requests to OpenAI.
+**Which language model.** On 29 November 2026, we changed the default chat model from gpt-4.1-mini to gpt-6-sol, because OpenAI stops gpt-4.1-mini on 14 January 2027. We tested three chat models on the example deck. With each model, the deck marked all the points and changed each of the four talk slides at the correct sentence. Then we tested 12 difficult sentences: questions from the room, "show me the first slide again", random noise, and short mentions of an earlier slide. We ran these tests through OpenRouter, which sends the requests to OpenAI.
 
-In this test, gpt-6-sol was correct 12 times, gpt-4.1-mini was correct 10 times, and gpt-6-luna was correct 8 times. OpenAI recommends gpt-6-luna as the replacement, and it costs 20 times less than gpt-6-sol. But in my test, gpt-6-luna stayed on the current slide for three questions from the room. In all my tests, gpt-6-sol did not answer in time for 2 of approximately 80 sentences. For those 2 sentences, the deck did nothing. To use gpt-6-luna, change `model` in `config.json`.
+In this test, gpt-6-sol was correct 12 times, gpt-4.1-mini was correct 10 times, and gpt-6-luna was correct 8 times. OpenAI recommends gpt-6-luna as the replacement, and it costs 20 times less than gpt-6-sol. But in our test, gpt-6-luna stayed on the current slide for three questions from the room. In all our tests, gpt-6-sol did not answer in time for 2 of approximately 80 sentences. For those 2 sentences, the deck did nothing. To use gpt-6-luna, change `model` in `config.json`.
 
 On a different set of 14 difficult sentences, the typed decision model on OpenRouter (typesafe/jev-1.14) was correct 13 times. With `auto`, the server uses the typed decision model if its key is in `.env`. If that key is not there, or if the typed decision model fails, the server uses the chat model.
 
@@ -273,8 +273,8 @@ The voice check is not perfect. In a real room, the score of another voice can b
 
 ## Known limits
 
-- I tested it only on Windows 11. It should work on Mac and Linux, but I did not test it there.
-- I tested it only in English. For a different language, use a multilingual speech-to-text model (`small`, not `small.en`) and the correct `language` code.
+- We tested it only on Windows 11. It should work on Mac and Linux, but we did not test it there.
+- We tested it only in English. For a different language, use a multilingual speech-to-text model (`small`, not `small.en`) and the correct `language` code.
 - A noisy room or a microphone far from you makes the results worse. A wired clip-on microphone gives the best results.
 - Only on Windows, the server finds a new microphone by itself.
 - The PowerPoint link works only on Windows. A deck from the import shows pictures, so animations and videos do not play.
@@ -287,10 +287,10 @@ The idea is not new. Other projects did parts of it before this one:
 
 - [StageMate](https://github.com/Langhalsdino/StageMate) (2017) is the most similar project. It marks each point in a presenter view, and the last point can change the slide. StageMate looks for a list of keywords for each point. Listening Slides looks for the meaning of the sentence.
 - [VocalSlide](https://github.com/Keboo/VocalSlide) changes PowerPoint slides with speech to text and a small language model, both on the laptop. It goes to the slide that you talk about, forward or backward. It does not follow your points.
-- [moves](https://github.com/mdonmez/moves-cli) compares what you say with parts of a written script. Its author stopped the project for two reasons. The first reason is the delay. The second reason is that speakers react to a slide only after it changes. I made the closing-line rule for the second problem, so the slide changes in the pause after your closing line. The delay is still there.
+- [moves](https://github.com/mdonmez/moves-cli) compares what you say with parts of a written script. Its author stopped the project for two reasons. The first reason is the delay. The second reason is that speakers react to a slide only after it changes. We made the closing-line rule for the second problem, so the slide changes in the pause after your closing line. The delay is still there.
 - [Say It All](https://arxiv.org/abs/2103.14491) (2021) is a research project. It highlights the parts of a slide that you already described. It does not change the slides.
 
-As far as I know, no other project has all of these together:
+As far as we know, no other project has all of these together:
 
 - points in your own words,
 - the closing-line rule,
@@ -311,7 +311,7 @@ Listening Slides uses:
 <!-- repo-only -->
 ## Contact
 
-I'm Adel, and I run [Torem Labs Inc.](https://toremlabs.com) in Kyoto. I design and manufacture parts and prototypes, and I help people make real objects from their ideas. If you try Listening Slides, I would love to hear how it went. You can also write to me if you want help with your own project: adel.alouani@toremlabs.com
+[Torem Labs Inc.](https://toremlabs.com) is a company in Kyoto. We design and manufacture parts and prototypes, and we help people make real objects from their ideas. If you try Listening Slides, we would love to hear how it went. You can also write to us if you want help with your own project: hello@toremlabs.com
 
 <!-- /repo-only -->
 ## License

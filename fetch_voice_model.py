@@ -5,7 +5,7 @@
 The voice model identifies different voices. It is WeSpeaker ResNet34, trained on VoxCeleb (approximately 26 MB) and
 converted to ONNX by the sherpa-onnx project. This repository does not contain it. This script downloads it from the
 release page of sherpa-onnx, and the model keeps its own license (CC BY 4.0). The script compares the download with
-the checksum of the file that I tested. After the download, restart server.py.
+the checksum of the file that we tested. After the download, restart server.py.
 """
 import hashlib
 import sys
@@ -39,7 +39,7 @@ def main():
     print()
     if digest.hexdigest() != SHA256 and "--accept-new" not in sys.argv:
         part.unlink()
-        sys.exit("This file is not the file that I tested, so the script deleted it.\n"
+        sys.exit("This file is not the file that we tested, so the script deleted it.\n"
                  "If sherpa-onnx changed the model on purpose, run: python fetch_voice_model.py --accept-new")
     part.replace(DEST)
     print(f"The voice model is in {DEST}. Restart server.py. Then open the settings of the remote, "

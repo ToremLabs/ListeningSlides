@@ -14,7 +14,7 @@ The sound stays on the laptop: a speech-to-text model on the laptop changes it i
 text to the language model that you set in config.json. The arrow keys always work, so you can give your talk
 without the voice control.
 
-Made by Adel Alouani. MIT license. This is a working prototype, and I share it as it is.
+Made by Adel Alouani. MIT license. This is a working prototype, and we share it as it is.
 """
 import collections
 import glob
