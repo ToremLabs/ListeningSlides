@@ -1,6 +1,6 @@
 # Listening Slides
 
-Listening Slides is a slide deck that follows your talk. When you have covered the points of a slide, it advances to the next one. You present without a clicker, in your own words.
+Listening Slides is a slide deck that follows your voice. When you have covered the points of a slide, Listening Slides shows the next slide. You present without a clicker, in your own words.
 
 Adel Alouani made Listening Slides as a working prototype. We share it as it is.
 
@@ -19,7 +19,7 @@ We made the first version in one day at a hack session, because we simply wanted
 
 - The server listens to the microphone of your laptop, and it changes your speech into text on the laptop.
 - For each slide, you write the points that you want to say. When you say a point in your own words, the deck marks it with a tick.
-- When you have covered the points of a slide, the deck advances to the next one.
+- When you have covered the points of a slide, the deck shows the next slide.
 - If you talk about an earlier slide, the deck shows that slide. When you talk about your current slide again, the deck returns to it.
 - On the questions slide, if you talk about one of your slides, the deck shows that slide.
 - The remote on your phone shows your points, your script, and the buttons for the next and the previous slide.
