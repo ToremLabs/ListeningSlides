@@ -42,6 +42,8 @@ textarea, button, .now, section { touch-action: pan-y; }   /* sideways moves are
 .checks li::before { content: "○"; color: var(--dim); }
 .checks li.said { color: var(--dim); }
 .checks li.said::before { content: "✓"; color: var(--ok); font-weight: 600; }
+/* Text for screen readers only, for example "Said:" before a point with a tick. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .checks.done li::before { color: var(--ok); }
 #checkHead.done { color: var(--ok); }
 .scriptbtn { font-size: 16px; padding: 11px; background: transparent; color: var(--dim); }
@@ -113,7 +115,7 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
 
   <div class="now">
     <span class="mono" id="sheet">The deck is not open</span>
-    <h1 id="title">Open the deck on the laptop</h1>
+    <h1 id="title" aria-live="polite">Open the deck on the laptop</h1>
   </div>
 
   <p class="err" id="err"></p>
@@ -184,7 +186,7 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
       <button type="button" id="enroll">Learn my voice</button>
       <button type="button" id="enrollRoom">Learn the room</button>
     </div>
-    <button type="button" id="onlyMe">Only my voice: off</button>
+    <button type="button" id="onlyMe" aria-pressed="false">Only my voice: off</button>
     <label class="slider"><span>How close a sentence must be to your voice</span><input type="range" id="voiceBar" min="0.3" max="0.95" step="0.01"><output id="voiceBarV"></output></label>
   </section>
 
@@ -201,12 +203,12 @@ body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
   <nav class="dock" aria-label="Slide controls">
     <div class="inner">
       <div class="toggles">
-        <button type="button" id="voice">Voice off</button>
-        <button type="button" id="sound">Earphone cue off</button>
+        <button type="button" id="voice" aria-pressed="false">Voice off</button>
+        <button type="button" id="sound" aria-pressed="false">Earphone cue off</button>
       </div>
       <div class="nav">
-        <button type="button" id="prev">◀ Back</button>
-        <button type="button" id="next" class="go">Next ▶</button>
+        <button type="button" id="prev"><span aria-hidden="true">◀</span> Back</button>
+        <button type="button" id="next" class="go">Next <span aria-hidden="true">▶</span></button>
       </div>
     </div>
   </nav>
@@ -262,6 +264,7 @@ function renderVoice(v) {
   $("enrollRoom").textContent = v.enrolling ? "Stop" : v.has_room ? "Learn the room again" : "Learn the room";
   $("onlyMe").textContent = `Only my voice: ${v.only_me ? "on" : "off"}`;
   $("onlyMe").classList.toggle("on", !!v.only_me);
+  $("onlyMe").setAttribute("aria-pressed", String(!!v.only_me));
   $("onlyMe").disabled = !v.has_print;
   if (Date.now() - voiceBarTouched > 3000) { $("voiceBar").value = v.threshold; $("voiceBarV").textContent = Math.round(v.threshold * 100) + "%"; }
 }
@@ -285,6 +288,7 @@ $("sound").onclick = () => {
 };
 function paintCue() {
   $("sound").classList.toggle("on", cueOn);
+  $("sound").setAttribute("aria-pressed", String(cueOn));
   $("sound").textContent = cueOn ? `Earphone cue on · ${cueWhere}` : "Earphone cue off";
 }
 function tone(dir) {
@@ -321,7 +325,7 @@ $("editCues").onclick = () => {
 function renderChecks(s, p) {
   const cues = s.notes[p.cur] || [];
   const ticks = s.cover && s.cover.slide === p.cur ? s.cover.covered : [];
-  const html = cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${c.replace(/</g, "&lt;")}</li>`).join("");
+  const html = cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${ticks[i] ? '<span class="sr">Said: </span>' : ""}${c.replace(/</g, "&lt;")}</li>`).join("");
   if ($("checks").innerHTML !== html) $("checks").innerHTML = html;
   // The server says when the slide is done: all points, or the closing point with at most one other missing.
   const done = cues.length > 0 && !!(s.cover && s.cover.slide === p.cur && s.cover.done);
@@ -411,6 +415,7 @@ async function tickOnce() {
   $("title").textContent = p.titles[p.cur] || "Open the deck on the laptop";
   const v = $("voice"); v.classList.toggle("on", !!p.voice);
   v.textContent = p.voice ? "Voice on" : "Voice off";
+  v.setAttribute("aria-pressed", String(!!p.voice));
 
   // Notes: load the slide's notes when the slide changes, never over what is being typed.
   if (p.cur !== shownSlide && !(dirty && document.activeElement === $("notes"))) {

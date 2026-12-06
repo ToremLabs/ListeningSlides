@@ -4,6 +4,11 @@ Listening Slides is a slide deck that follows your voice. When you have said all
 
 I'm Adel Alouani, and I made this as a working prototype. I share it as it is.
 
+<!-- repo-only -->
+Listening Slides is a product of [Torem Labs Inc.](https://toremlabs.com) Its website is [slides.toremlabs.com](https://slides.toremlabs.com). There, you find the [features](https://slides.toremlabs.com/features.html) and a [guide to get started](https://slides.toremlabs.com/get-started.html).
+
+<!-- /repo-only -->
+
 ![Slides 1, 3, 4 and 6 of the example deck. On slide 4, two of the three points have a tick.](docs/slides.png)
 
 ## Why I share it
@@ -164,6 +169,58 @@ You can also edit the points and the script on the remote when you rehearse.
 **Test your deck without your voice.** Start the server with `python server.py --no-mic`. Then run `python dry_run.py` in a second window. It sends the text of `script.json` to the server, one sentence at a time. It shows which points got a tick, and the sentence where each slide changes. If a slide changes too early, write its last point closer to your real closing line. If the language model does not answer in time, the script shows the number of late answers.
 
 **Test your deck with sound.** Record your talk as a WAV file (16 kHz, mono, 16-bit). Start the server with `python server.py --wav talk.wav`, open the deck, and press V. The server then uses the file in place of the microphone, in real time.
+
+## Make a deck with an AI assistant
+
+If you do not write HTML, an AI assistant can write the deck for you. The assistant needs three things: the two example files, the prompt below, and your talk.
+
+1. Make a folder for your deck, for example `decks/my-talk`.
+2. Start a chat with your AI assistant. Attach `slides.html` and `points.json` from this repo.
+3. Paste the prompt below into the chat. Under the prompt, paste your talk: an outline, your notes or your full script.
+4. Save the three files from the assistant in `decks/my-talk`.
+5. Put your pictures in `decks/my-talk/media/`.
+6. Start the server with `python server.py --deck decks/my-talk`, and open the deck.
+
+Then test the deck without your voice. Start the server with `python server.py --deck decks/my-talk --no-mic`. In a second window, run `python dry_run.py --deck decks/my-talk`. If a slide changes too early, ask the assistant to change the last point of that slide.
+
+```text
+I give a talk, and I want a deck for Listening Slides. Listening Slides is a slide deck
+that follows the voice of the presenter. I attach two example files: slides.html and
+points.json. My talk is under this prompt.
+
+Make three files for my talk.
+
+1. slides.html
+   - Keep the header, the footer, the element with id "hud" and the script line of the
+     example. Do not change them.
+   - Make one <section class="slide"> for each slide, in the order of my talk. The first
+     section also has the class "on".
+   - Give each section a data-topic attribute. In one or two sentences, it says what the
+     slide is about, as I would explain it to a person.
+   - If a slide is for a conversation with the room, such as questions or a demo, add
+     data-auto="no" to its section.
+   - Keep the text on each slide short: a headline, and at most a few words or one picture.
+   - For a picture, use <img src="/media/NAME.jpg">. Tell me the name of each file that I
+     must add.
+   - You can change the colors in the <style> part to match my talk.
+
+2. points.json
+   - A list with one entry for each section, in the same order.
+   - Each entry is a list of one to four short points that I say on that slide.
+   - Take each point from the script of that slide. Do not write a point that I do not
+     say, such as a title or a question to the room.
+   - The last point is the closing line of the slide: the last sentence of the script of
+     that slide.
+
+3. script.json
+   - A list with one entry for each section, in the same order.
+   - Each entry is a list with one paragraph: what I say on that slide, in my own words.
+
+Write the points and the script in the language of my talk. Do not add slides or points
+that are not in my talk.
+```
+
+Read the points before you present. The deck changes the slide when you have said all its points. Make sure that you really say each point.
 
 ## Settings
 

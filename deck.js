@@ -17,6 +17,15 @@ function titleOf(sec) {
   return h.textContent.replace(/\s+/g, " ").trim();
 }
 const label = () => cur === SECRET ? `${SECRET + 1} of ${LAST + 1}` : `${cur + 1} / ${LAST + 1}`;
+// The page may hold a wrong number at the start (a copied example, a deck that an AI assistant wrote), so write it now.
+document.getElementById("num").textContent = label();
+// For screen readers: the icons on the slides are decoration, and a hidden live line says each slide change.
+const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+slides.forEach(s => s.querySelectorAll("svg:not([aria-label])").forEach(v => v.setAttribute("aria-hidden", "true")));
+const announce = document.createElement("div");
+announce.setAttribute("aria-live", "polite");
+announce.style.cssText = SR;
+document.body.appendChild(announce);
 // Tell the server what is on screen, so the remote can show it and its points. When two decks are open, the server
 // follows the one that changed last, so a forgotten tab cannot pull the remote back.
 const DECK_ID = Math.random().toString(36).slice(2);
@@ -52,7 +61,7 @@ const startAt = Number(new URLSearchParams(location.search).get("s"));
 const CHECKS = slides.findIndex(s => s.querySelector("#slideChecks"));
 function paintChecks(cues, ticks) {
   document.getElementById("slideChecks").innerHTML =
-    cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${esc(c)}</li>`).join("");
+    cues.map((c, i) => `<li class="${ticks[i] ? "said" : ""}">${ticks[i] ? `<span style="${SR}">Said: </span>` : ""}${esc(c)}</li>`).join("");
 }
 async function loadChecks() {
   try {
@@ -77,6 +86,7 @@ function show(i, why) {
   }
   document.getElementById("hud").classList.toggle("on", testing && cur !== TEST);
   document.getElementById("num").textContent = label();
+  announce.textContent = `Slide ${cur + 1} of ${LAST + 1}: ${titleOf(slides[cur])}`;
   if (why) document.getElementById("decided").textContent = why;
   sync();
   if (cur === CHECKS) setTimeout(loadChecks, 300);
