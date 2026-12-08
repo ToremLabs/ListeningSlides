@@ -313,6 +313,16 @@ Listening Slides uses:
 
 [Torem Labs Inc.](https://toremlabs.com) is a company in Kyoto. We design and manufacture parts and prototypes, and we help people make real objects from their ideas. If you try Listening Slides, we would love to hear how it went. You can also write to us if you want help with your own project: hello@toremlabs.com
 
+## Contributions
+
+Torem Labs Inc. keeps this repository. Only Torem Labs changes the main branch and makes the releases.
+
+- To ask a question or share an idea, open a discussion in the Discussions tab.
+- To suggest a change, open a pull request. Torem Labs reads the pull requests and decides which changes go in.
+- To report a security problem, use "Report a vulnerability" in the Security tab. Do not write about the problem in a public discussion.
+
+The MIT License covers the code. The license does not cover the name or the logo of Torem Labs.
+
 <!-- /repo-only -->
 ## License
 
