@@ -9,3 +9,11 @@ logs/
 __pycache__/
 browser-profile/
 decks/
+# Your talks, your slides and your pictures stay on your computer.
+*.wav
+*.pdf
+*.pptx
+media/*
+!media/README.txt
+.venv/
+*.zip
